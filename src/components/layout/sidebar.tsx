@@ -17,6 +17,7 @@ import {
   Sparkles,
   ClipboardList,
   GraduationCap,
+  ClipboardCheck,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
@@ -37,6 +38,11 @@ const NAV_ITEMS = [
     title: "项目推进",
     href: "/projects",
     icon: Clapperboard,
+  },
+  {
+    title: "审片评分",
+    href: "/screening/admin",
+    icon: ClipboardCheck,
   },
   {
     title: "市场数据看板",
