@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { TASK_PRIORITIES as PRIORITY_MAP, TASK_PRIORITY_ORDER } from "@/lib/task-priorities"
 import { AppLayout } from "@/components/layout/app-layout"
 import { PageHero } from "@/components/layout/page-hero"
 import { useTodos } from "@/hooks/use-todos"
@@ -29,12 +30,6 @@ import { RecurringManager } from "@/components/tasks/recurring-manager"
 import { AiTaskInbox } from "@/components/tasks/ai-task-inbox"
 import { DataError } from "@/components/ui/data-error"
 
-const PRIORITY_MAP: Record<number, { label: string; variant: "default" | "warning" | "destructive" }> = {
-  0: { label: "P3 长期", variant: "default" },
-  1: { label: "P2 本周", variant: "default" },
-  2: { label: "P1 近期", variant: "warning" },
-  3: { label: "P0 立即", variant: "destructive" },
-}
 
 export default function TodosPage() {
   const { todos, loading, error, addTodo, toggleTodo, updateTodo, deleteTodo, refetch } = useTodos()
@@ -247,7 +242,7 @@ function TodoItem({
             <Input value={draft.title} onChange={(event) => setDraft((value) => ({ ...value, title: event.target.value }))} className="h-8 text-xs" aria-label="任务标题" />
             <Input value={draft.description} onChange={(event) => setDraft((value) => ({ ...value, description: event.target.value }))} className="h-8 text-xs" placeholder="补充任务说明或下一步" aria-label="任务说明" />
             <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-              <select value={draft.priority} onChange={(event) => setDraft((value) => ({ ...value, priority: Number(event.target.value) }))} className="h-8 rounded-md border bg-background px-2 text-xs" aria-label="任务优先级"><option value={3}>P0 立即</option><option value={2}>P1 近期</option><option value={1}>P2 本周</option><option value={0}>P3 长期</option></select>
+              <select value={draft.priority} onChange={(event) => setDraft((value) => ({ ...value, priority: Number(event.target.value) }))} className="h-8 rounded-md border bg-background px-2 text-xs" aria-label="任务优先级">{TASK_PRIORITY_ORDER.map(value => <option key={value} value={value}>{PRIORITY_MAP[value].label}</option>)}</select>
               <select value={draft.status} onChange={(event) => setDraft((value) => ({ ...value, status: event.target.value as Todo["status"] }))} className="h-8 rounded-md border bg-background px-2 text-xs" aria-label="任务状态"><option value="todo">待处理</option><option value="in_progress">进行中</option><option value="waiting">等待</option><option value="blocked">受阻</option></select>
               <Input type="date" value={draft.due_date} onChange={(event) => setDraft((value) => ({ ...value, due_date: event.target.value }))} className="h-8 px-2 text-xs" aria-label="截止日期" />
             </div>

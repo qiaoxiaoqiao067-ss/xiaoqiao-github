@@ -1,6 +1,8 @@
 "use client"
 
 import { useState } from "react"
+import { TASK_PRIORITIES, TASK_PRIORITY_ORDER } from "@/lib/task-priorities"
+import { notifyTasksChanged } from "@/lib/task-sync"
 import { Loader2, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -44,7 +46,7 @@ export function AiTaskInbox({onApplied,compact=false}:{onApplied?:()=>void;compa
     }
     setMessage(`已保存 ${count} 条。未成功的条目保留，可修改后重试。`)
     setBusy(false)
-    if(count) onApplied?.()
+    if(count) { notifyTasksChanged(); onApplied?.() }
   }
   const pending=rows.filter(row=>row.selected&&!row.saved)
   return <Card className="border-[#b8d0b2] bg-[#f4f8ef] shadow-none"><CardContent className={compact?"p-3":"p-5"}>
@@ -60,7 +62,7 @@ export function AiTaskInbox({onApplied,compact=false}:{onApplied?:()=>void;compa
           <div className="flex items-center gap-2"><input type="checkbox" aria-label={`选择第${index+1}条任务`} checked={row.selected} onChange={e=>setRows(current=>current.map(item=>item.id===row.id?{...item,selected:e.target.checked}:item))}/><span className="text-xs">{index+1}.</span><input aria-label="任务标题" className={field} value={row.parsed_result.title} maxLength={120} onChange={e=>edit(row.id,{title:e.target.value})}/>{row.saved&&<span className="shrink-0 text-xs text-green-800">已保存</span>}</div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <label className="text-xs">状态<select className={field} value={row.parsed_result.status} onChange={e=>edit(row.id,{status:e.target.value})}>{Object.entries(statuses).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
-            <label className="text-xs">优先级<select className={field} value={row.parsed_result.priority} onChange={e=>edit(row.id,{priority:Number(e.target.value)})}>{["低","普通","较高","紧急"].map((label,value)=><option key={value} value={value}>{label}</option>)}</select></label>
+            <label className="text-xs">优先级<select className={field} value={row.parsed_result.priority} onChange={e=>edit(row.id,{priority:Number(e.target.value)})}>{TASK_PRIORITY_ORDER.map(value=><option key={value} value={value}>{TASK_PRIORITIES[value].label}</option>)}</select></label>
             <label className="text-xs">截止日期（可选）<input type="date" className={field} value={row.parsed_result.due_date?.slice(0,10)||""} onChange={e=>edit(row.id,{due_date:e.target.value||null})}/></label>
             <label className="text-xs">分类<input className={field} value={row.parsed_result.category||""} onChange={e=>edit(row.id,{category:e.target.value})}/></label>
           </div>

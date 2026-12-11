@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect, useMemo } from "react"
 import { createClient } from "@/lib/supabase/client"
+import { TASKS_CHANGED, notifyTasksChanged } from "@/lib/task-sync"
 
 export type Todo = {
   id: string
@@ -97,8 +98,8 @@ export function useTodos() {
   const [error, setError] = useState<string | null>(null)
   const supabase = useMemo(() => createClient(), [])
 
-  const fetchTodos = useCallback(async () => {
-    setLoading(true)
+  const fetchTodos = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true)
     setError(null)
     try {
       const { data, error } = await supabase
@@ -111,7 +112,7 @@ export function useTodos() {
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "任务加载失败")
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [supabase])
 
@@ -155,11 +156,13 @@ export function useTodos() {
       if (fallback.error) throw fallback.error
       const normalized = normalizeTodo(fallback.data as Record<string, unknown>)
       setTodos((prev) => [normalized, ...prev])
+      notifyTasksChanged()
       return normalized
     }
     if (error) throw error
     const normalized = normalizeTodo(data as Record<string, unknown>)
     setTodos((prev) => [normalized, ...prev])
+    notifyTasksChanged()
     return normalized
   }, [supabase])
 
@@ -180,6 +183,7 @@ export function useTodos() {
       .eq("id", id)
 
     if (error) throw error
+    notifyTasksChanged()
     setTodos((prev) =>
       prev.map((t) =>
         t.id === id
@@ -218,6 +222,7 @@ export function useTodos() {
         if (fallback.error) throw fallback.error
         const normalized = normalizeTodo(fallback.data as Record<string, unknown>)
         setTodos((prev) => prev.map((todo) => todo.id === id ? normalized : todo))
+        notifyTasksChanged()
         return normalized
       }
       if (error) throw error
@@ -225,6 +230,7 @@ export function useTodos() {
       setTodos((prev) =>
         prev.map((t) => (t.id === id ? normalized : t))
       )
+      notifyTasksChanged()
       return normalized
     },
     [supabase, todos]
@@ -238,12 +244,30 @@ export function useTodos() {
 
     if (error) throw error
     setTodos((prev) => prev.filter((t) => t.id !== id))
+    notifyTasksChanged()
   }, [supabase])
 
   useEffect(() => {
     // Initial remote data synchronization.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchTodos()
+  }, [fetchTodos])
+
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === "visible") void fetchTodos(true) }
+    const onStorage = (event: StorageEvent) => { if (event.key === TASKS_CHANGED) refresh() }
+    window.addEventListener(TASKS_CHANGED, refresh)
+    window.addEventListener("storage", onStorage)
+    window.addEventListener("focus", refresh)
+    document.addEventListener("visibilitychange", refresh)
+    const timer = window.setInterval(refresh, 60000)
+    return () => {
+      window.removeEventListener(TASKS_CHANGED, refresh)
+      window.removeEventListener("storage", onStorage)
+      window.removeEventListener("focus", refresh)
+      document.removeEventListener("visibilitychange", refresh)
+      window.clearInterval(timer)
+    }
   }, [fetchTodos])
 
   return {
