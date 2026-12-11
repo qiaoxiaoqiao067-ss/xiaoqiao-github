@@ -66,9 +66,10 @@ export function scoreRound(invitations: Invitation[], gates: Record<string, stri
   const audienceScore = audienceReady ? excelRound(audienceScores.reduce((a,b) => a+b,0)/6) : null
   const worst = AUDIENCE_QUESTIONS.map((q,index) => completedAudience.filter(i => (i.answers as string[])[index] === q.options[q.options.length-1].label).length)
   const cap: Grade | null = audienceScore === null ? null : audienceScore >= 75 ? 'S' : audienceScore >= 60 ? 'A' : audienceScore >= 50 ? 'B' : 'C'
+  const gatesReady = ['compliance','delivery','market'].every(k => gates[k] === '通过' || gates[k] === '不通过')
   const veto = ['compliance','delivery','market'].some(k => gates[k] === '不通过')
-  const final = professional === null || cap === null ? null : veto ? 'D' : grades[Math.max(grades.indexOf(gradeForPercent(professional)), grades.indexOf(cap))]
+  const final = professional === null || cap === null || !gatesReady ? null : veto ? 'D' : grades[Math.max(grades.indexOf(gradeForPercent(professional)), grades.indexOf(cap))]
   return { rows, expertSubmitted: experts.filter(i => i.submitted_at).length, audienceSubmitted: completedAudience.length,
     professional, professionalGrade: professional === null ? null : gradeForPercent(professional), audienceScore, cap, worst,
-    review: audienceScore !== null && (audienceScore < 50 || worst.some(n => n >= 4)), veto, final }
+    review: audienceScore !== null && (audienceScore < 50 || worst.some(n => n >= 4)), gatesReady, veto, final }
 }

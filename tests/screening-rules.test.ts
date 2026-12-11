@@ -26,6 +26,7 @@ test('6 位观众限制评级上限，任一题四人最差触发复盘，否决
   assert.equal(result.cap,'S')
   assert.equal(result.final,'S')
   assert.equal(result.review,true)
+  assert.equal(scoreRound(votes,{...pass,market:'待检查'}).final,null)
   assert.equal(scoreRound(votes,{...pass,market:'不通过'}).final,'D')
 })
 
