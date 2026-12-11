@@ -38,6 +38,13 @@ export async function POST(request:NextRequest){
       if(error)throw error
       return NextResponse.json({ok:true},{headers:noStore})
     }
+    if(body.action==='poolStatus'){
+      const parsed=z.object({id:uuid,eligible:z.boolean(),conflict:z.boolean()}).safeParse(body)
+      if(!parsed.success)return errorResponse('观众状态无效')
+      const {error}=await serviceClient.from('screening_audience_pool').update({eligible:parsed.data.eligible,conflict:parsed.data.conflict}).eq('id',parsed.data.id).eq('owner_id',ownerId)
+      if(error)throw error
+      return NextResponse.json({ok:true},{headers:noStore})
+    }
     if(body.action==='create'){
       const parsed=z.object({title:z.string().trim().min(1).max(160),stage:z.string().trim().min(1).max(80),episode_range:z.string().max(80),video_url:z.union([z.literal(''),z.url().refine(v=>v.startsWith('https://')||v.startsWith('http://'))]),deadline:z.union([z.literal(''),z.iso.datetime({offset:true})])}).safeParse(body)
       if(!parsed.success)return errorResponse('作品或轮次信息无效')
