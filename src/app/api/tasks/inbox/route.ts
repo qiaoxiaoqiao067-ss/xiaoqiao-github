@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
-import { runCodex } from "@/lib/ai/codex"
+import { organizeTasks } from "@/lib/ai/task-organizer"
 import { requireUser } from "@/lib/supabase/require-user"
 import { serviceClient } from "@/lib/supabase/service"
 
 export const dynamic = "force-dynamic"
+export const maxDuration = 120
 const statuses = ["todo", "in_progress", "waiting", "blocked", "completed", "cancelled"] as const
 const priorities = [0, 1, 2, 3] as const
 const previewSchema = z.object({ text: z.string().trim().min(2).max(6000), mode: z.literal("preview") })
@@ -43,7 +44,6 @@ function legacyTags(parsed: ParsedTask, existing: string[] = []) {
   const clean = existing.filter((tag) => !/^(status|category|next_action|waiting_for):/.test(tag))
   return [...clean, `status:${parsed.status}`, parsed.category && `category:${parsed.category}`, parsed.next_action && `next_action:${parsed.next_action}`, parsed.waiting_for && `waiting_for:${parsed.waiting_for}`].filter((tag): tag is string => Boolean(tag))
 }
-function prompt(raw: string, tasks: Array<Record<string, unknown>>, projects: Array<Record<string, unknown>>) { return `你是中文内容工作台的任务调度助手。只完成任务解析；不要执行命令、不要修改文件、不要声称已经完成现实工作。今天是 ${new Date().toISOString().slice(0, 10)}。将用户输入解析为“最重要的一项可执行更新”。先在已有任务中查重：汇报已有事项推进、完成、延期或等待时，必须 action=update 并填 target_task_id；明确新事项才 action=create。不能因闲聊创建任务。优先级：0=P3长期，1=P2本周，2=P1今天/近期，3=P0立即处理。当天到期至少 P1；阻塞项目交付可为 P0；等待他人必须 status=waiting 或 blocked，不能占据主动待办。必须只输出合法 JSON：{"action":"create|update","target_task_id":"已有任务ID或null","title":"不超过60字","description":"可选","category":"剧本|项目推进|选题|调研|会议|市场数据|工具建设|行政协作|其他","status":"todo|in_progress|waiting|blocked|completed|cancelled","priority":0,"due_date":"ISO日期或null","next_action":"下一步动作或null","waiting_for":"等待对象/条件或null","dependency":"前置条件或null","project_id":"已有项目ID或null","ai_score":0,"ai_reason":"不超过80字，说明排序原因"}\n【用户原话】\n${raw}\n【已有任务】\n${JSON.stringify(tasks)}\n【已有项目】\n${JSON.stringify(projects)}` }
 
 export async function GET() { try { const { user, response } = await requireUser(); if (response) return response; const { data, error } = await serviceClient.from("task_inbox").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(12); if (error) throw error; return NextResponse.json({ items: data || [] }, { headers: { "Cache-Control": "no-store" } }) } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "读取任务收件箱失败" }, { status: 500 }) } }
 
@@ -56,20 +56,20 @@ export async function POST(request: NextRequest) {
       // sentence. Deduplication is performed below against legacy-safe fields.
       const { data: tasks, error: taskError } = await serviceClient.from("todos").select("id,title").eq("user_id", user.id).eq("completed", false).order("updated_at", { ascending: false }).limit(60)
       if (taskError) throw taskError
-      const parsed = parsedTaskSchema.parse(parse(await runCodex(prompt(preview.data.text, [], []), 90_000))) as ParsedTask
-      const matchedTaskId = localTaskMatch(preview.data.text, parsed.title, tasks || [])
-      if (matchedTaskId) { parsed.action = "update"; parsed.target_task_id = matchedTaskId }
-      else if (parsed.action === "update") { parsed.action = "create"; parsed.target_task_id = null }
-      if (!statuses.includes(parsed.status) || !priorities.includes(parsed.priority)) throw new Error("AI 返回的任务状态不合法")
-      const { data: inbox, error } = await serviceClient.from("task_inbox").insert({ user_id: user.id, raw_text: preview.data.text, parsed_result: parsed, status: "preview" }).select().single()
+      const output = parse(await organizeTasks(preview.data.text)) as unknown as {tasks: unknown[]}
+      const parsedTasks = z.array(parsedTaskSchema).max(50).parse(output.tasks)
+      if (!parsedTasks.length) return NextResponse.json({error:"没有识别到工作事项，请补充要做的事情。"},{status:400})
+      const rows = parsedTasks.map(parsed => ({user_id:user.id, raw_text:preview.data.text, parsed_result:{...parsed,action:'create',target_task_id:null,project_id:null},status:'preview'}))
+      const { data: inboxes, error } = await serviceClient.from("task_inbox").insert(rows).select()
       if (error && !migrationMissing(errorMessage(error))) throw error
-      return NextResponse.json({ inbox: inbox || { id: crypto.randomUUID(), raw_text: preview.data.text, parsed_result: parsed, status: "preview", ephemeral: true } })
+      const records = inboxes || rows.map(row=>({...row,id:crypto.randomUUID(),ephemeral:true}))
+      return NextResponse.json({ inboxes: records.map(record=>({...record, matches:(tasks||[]).filter(task=>localTaskMatch('',record.parsed_result.title,[task])).slice(0,3)})) })
     }
     const apply = applySchema.safeParse(body); if (!apply.success) return NextResponse.json({ error: "请求内容不正确" }, { status: 400 })
     const { data: storedInbox, error: inboxError } = await serviceClient.from("task_inbox").select("*").eq("id", apply.data.inboxId).eq("user_id", user.id).single()
     if (storedInbox?.status === "applied") return NextResponse.json({ alreadyApplied: true })
     if (inboxError && !migrationMissing(errorMessage(inboxError))) throw inboxError
-    const parsed = parsedTaskSchema.parse(storedInbox?.parsed_result || apply.data.parsedResult) as ParsedTask
+    const parsed = parsedTaskSchema.parse(apply.data.parsedResult || storedInbox?.parsed_result) as ParsedTask
     const inbox = storedInbox || { id: apply.data.inboxId }
     const updates = { title: parsed.title.trim(), description: parsed.description || null, category: parsed.category || null, status: parsed.status, priority: parsed.priority, due_date: isoDate(parsed.due_date), next_action: parsed.next_action || null, waiting_for: parsed.waiting_for || null, dependency: parsed.dependency || null, project_id: parsed.project_id || null, ai_score: Math.max(0, Math.min(100, Number(parsed.ai_score) || 0)), ai_reason: parsed.ai_reason || null, source: "ai_inbox", completed: parsed.status === "completed", completed_at: parsed.status === "completed" ? new Date().toISOString() : null, updated_at: new Date().toISOString() }
     let todo: Record<string, unknown> | null
