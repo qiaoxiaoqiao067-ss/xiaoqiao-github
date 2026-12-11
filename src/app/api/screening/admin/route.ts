@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { serviceClient } from '@/lib/supabase/service'
 import { EXPERT_LABELS, scoreRound } from '@/lib/screening/rules'
 import { errorResponse, newInvite, noStore, ownedRound, requireScreeningOwner } from '@/lib/screening/server'
+import { extractViewingUrl } from '@/lib/screening/viewing-link'
 
 export const dynamic='force-dynamic'
 const uuid=z.string().uuid()
@@ -46,8 +47,14 @@ export async function POST(request:NextRequest){
       return NextResponse.json({ok:true},{headers:noStore})
     }
     if(body.action==='create'){
-      const parsed=z.object({title:z.string().trim().min(1).max(160),stage:z.string().trim().min(1).max(80),episode_range:z.string().max(80),video_url:z.union([z.literal(''),z.url().refine(v=>v.startsWith('https://')||v.startsWith('http://'))]),deadline:z.union([z.literal(''),z.iso.datetime({offset:true})])}).safeParse(body)
-      if(!parsed.success)return errorResponse('作品或轮次信息无效')
+      const parsed=z.object({title:z.string().trim().min(1).max(160),stage:z.string().trim().min(1).max(80),episode_range:z.string().max(80),video_url:z.string().trim().max(1000),deadline:z.union([z.literal(''),z.iso.datetime({offset:true})])}).safeParse(body)
+      if(!parsed.success){
+        const field=parsed.error.issues[0]?.path[0]
+        const messages:Record<string,string>={title:'请填写作品名称（最多 160 字）',stage:'请填写阶段（最多 80 字）',episode_range:'集数范围不能超过 80 字',video_url:'观看分享信息不能超过 1000 字',deadline:'截止时间格式无效'}
+        return errorResponse(messages[String(field)]??'作品或轮次信息无效')
+      }
+      if(parsed.data.video_url&&!extractViewingUrl(parsed.data.video_url))return errorResponse('观看分享信息中没有有效的 http(s) 链接')
+      if(parsed.data.deadline&&new Date(parsed.data.deadline).getTime()<=Date.now())return errorResponse('截止时间已过去，请选择未来时间或留空')
       const {data:round,error}=await serviceClient.from('screening_rounds').insert({owner_id:ownerId,title:parsed.data.title,stage:parsed.data.stage,episode_range:parsed.data.episode_range,video_url:parsed.data.video_url,deadline:parsed.data.deadline||null}).select('id').single()
       if(error)throw error
       const {error:inviteError}=await serviceClient.from('screening_invitations').insert(EXPERT_LABELS.map((label,i)=>newInvite(round.id,'expert',i+1,label)))
