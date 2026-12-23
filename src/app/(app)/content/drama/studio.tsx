@@ -1,5 +1,6 @@
 "use client"
 
+import NovelLocal from "./novel-local"
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
   ArrowLeft,
@@ -810,6 +811,7 @@ function Editor({
               </div>
               {view === "source" ? (
                 <>
+                  {!video && can && <NovelLocal key={p.id} title={p.title} apply={(source) => patch({ source })} />}
                   {!p.final && !p.archived && edit && !active && (
                     <details open={!p.source || (!!busy && !!files.length)}>
                       <summary>
