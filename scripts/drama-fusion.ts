@@ -1,0 +1,79 @@
+import { readFile } from "node:fs/promises"
+import { join } from "node:path"
+import { homedir } from "node:os"
+import { z } from "zod"
+
+const skillHome = join(homedir(), ".codex", "skills")
+const team = "novel-to-script-team/"
+const short = "short-drama-scriptwriter/"
+type Rule = [string, ...string[]]
+// Only load writing methods here. Project management, deliverables and access stay in the workbench.
+const conflict: Rule = ["sw-character-conflict/SKILL.md", "## 五、冲突的类型与运动", "## 八、诊断清单"]
+const craft: Rule = [short + "SKILL.md", "## 核心目标"]
+const beats: Rule = [
+  short + "references/12-单集写作协议.md",
+  "## 二、关键集先做",
+  "## 五、每场都要",
+  "## 六、正文层的硬规则",
+]
+const dialogue: Rule = [
+  "dialogue-polisher/SKILL.md",
+  "## How the Assistant Approaches",
+  "## Quality Criteria",
+]
+const show: Rule = [team + "skills/show-dont-tell-skill/SKILL.md", "## 核心任务", "### 步骤3：动作化翻译"]
+const action: Rule = [
+  team + "references/10a-action-dialogue-scenes.md",
+  "### 1.4 节奏控制",
+  "### 2.1 对话场景核心原则",
+]
+const visual: Rule = [
+  team + "references/13-show-dont-tell-methodology.md",
+  "## 核心原则",
+  "## 五、实战检查清单",
+]
+const stages = {
+  plan: [craft, beats, conflict],
+  write: [beats, conflict, show, dialogue, action],
+  polish: [dialogue, show, visual, action],
+  review: [craft, [team + "skills/script-review-skill/SKILL.md", "### 业务审核清单"] as Rule],
+}
+export function section(raw: string, heading: string) {
+  const lines = raw.split(/\r?\n/)
+  const start = lines.findIndex((line) => line.startsWith(heading))
+  if (start < 0) throw Error("Missing section " + heading)
+  const depth = heading.indexOf(" ")
+  let i = start + 1
+  while (i < lines.length && !new RegExp("^#{1," + depth + "} ").test(lines[i])) i++
+  return lines.slice(start, i).join("\n")
+}
+export async function fusionRules(stage: keyof typeof stages, home = skillHome) {
+  const parts = await Promise.all(
+    stages[stage].map(async ([file, ...headings]) => {
+      const raw = await readFile(join(home, file), "utf8")
+      return "【" + file + "】\n" + headings.map((h) => section(raw, h)).join("\n")
+    }),
+  )
+  return "\n【融合版创作标准】\n" + standard + "\n" + parts.join("\n")
+}
+export const standard = [
+  "开场第一画面或第一句直接进入主角的困境。背景和身份从道具、动作或短字幕自然交代。",
+  "压力逐级加码。对手有合理动机。让主角抓住对方的逻辑或行为漏洞，用自己的决定完成一次有代价的反击。每集兑现一个具体回报，允许代价和失落。",
+  "短句口语交锋，一句一行，用词符合身份。关键处允许停顿和长短变化。用对方的反应、随手的小动作和道具表现潜台词，不堆形容词或重复口号。",
+  "动作戏先交代双方位置、实力差和限制，再写应对、受阻、变招及后果。让观众看清输赢原因。关键数字用短画面呈现，少播报。",
+  "优先在反转已被看见、后果还没落地时切断。让观众能说出还想知道什么。下一集开场就承接，不复播。交替使用情感、选择、真相、危机，避免靠空问句、泛泛预告、机械卡黑撑悬念。末集守住原文边界。",
+  "以上方法按题材取用，不照搬示例或额外输出技能说明、笔记、分镜。",
+].join("\n")
+
+const hook = z.object({
+  episode: z.number().int().positive(),
+  payoff: z.string().trim().min(2),
+  cut: z.string().trim().min(2),
+  next: z.string().trim().min(2),
+})
+export function validateHooks(raw: string, count: number) {
+  const { hooks } = z.object({ hooks: z.array(hook).length(count) }).parse(JSON.parse(raw))
+  if (hooks.some((row, i) => row.episode !== i + 1) || new Set(hooks.map((h) => h.cut)).size !== count)
+    throw Error("逐集钩子缺失或重复")
+  return hooks
+}

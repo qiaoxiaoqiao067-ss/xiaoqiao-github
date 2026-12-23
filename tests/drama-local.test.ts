@@ -66,3 +66,37 @@ test("long reviews can retain all exact edits and use studio scene headings", ()
   assert.ok(result.startsWith("第1场 江城 黄昏 外"))
   assert.ok(result.endsWith("△画面切黑。"))
 })
+
+import { applyEdits } from "../scripts/drama-adapt"
+import { section, validateHooks } from "../scripts/drama-fusion"
+
+test("fusion reads only the requested skill section, including nested rules", () => {
+  const raw = "# Skill\n## 方法\n规则\n### 子项\n内容\n## 其他\n不要加载"
+  assert.equal(section(raw, "## 方法"), "## 方法\n规则\n### 子项\n内容")
+  assert.throws(() => section(raw, "## missing"))
+})
+test("fusion rejects missing, repeated or out-of-order hook reviews", () => {
+  const one = { episode: 1, payoff: "反击", cut: "亮出协议", next: "父亲拒签" }
+  const two = { episode: 2, payoff: "签字", cut: "灯亮", next: "手术开始" }
+  const check = (...hooks: unknown[]) => validateHooks(JSON.stringify({ hooks }), 2)
+  assert.equal(check(one, two).length, 2)
+  assert.throws(() => check(one))
+  assert.throws(() => check(two, one))
+  assert.throws(() => check(one, { ...two, cut: one.cut }))
+  assert.throws(() => check(one, { ...two, next: " " }))
+})
+test("polish applies edits to original positions and rejects overlap", () => {
+  assert.equal(
+    applyEdits("林渊：甲。\n林昊：乙。", [
+      { before: "林渊：甲。", after: "林昊：乙。" },
+      { before: "林昊：乙。", after: "林渊：看我。" },
+    ]),
+    "林昊：乙。\n林渊：看我。",
+  )
+  assert.throws(() =>
+    applyEdits("甲乙丙丁", [
+      { before: "甲乙丙", after: "戊" },
+      { before: "乙丙丁", after: "己" },
+    ]),
+  )
+})

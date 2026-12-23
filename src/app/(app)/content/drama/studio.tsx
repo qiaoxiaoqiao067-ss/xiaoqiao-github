@@ -888,11 +888,12 @@ function Editor({
                       {local && (
                         <div className="ds-local">
                           <div className="ds-row">
-                            <h3>本机小说改编</h3>
+                            <h3>本机小说改编 · 融合版</h3>
                             <span className="ds-small">
                               {online === null ? "检测服务中" : online ? "Mac 在线" : "Mac 离线"}
                             </span>
                           </div>
+                          <p>规划分集与钩子 → 分场创作 → 精修对白和动作 → 逐集审校</p>
                           <div className="ds-fields">
                             <label>
                               集数（1–30）
