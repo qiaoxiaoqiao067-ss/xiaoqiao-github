@@ -129,6 +129,7 @@ export function revise(script: string, raw: string) {
 }
 export function applyEdits(script: string, changes: z.infer<typeof edits>["changes"]) {
   const sorted = changes
+    .filter(({ before, after }) => before !== after)
     .map(({ before, after }) => {
       const pos = script.indexOf(before)
       if (pos < 0 || script.lastIndexOf(before) !== pos) throw new Error("修改原句必须唯一、逐字一致。")

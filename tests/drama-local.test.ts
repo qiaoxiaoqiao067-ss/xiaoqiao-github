@@ -106,3 +106,13 @@ test("screen captions and sound effects stay outside character dialogue", () => 
   assert.equal(applyEdits(input, []), expected)
   assert.equal(applyEdits(expected, []), expected)
 })
+
+test("an unchanged suggestion cannot invalidate other exact edits", () => {
+  const noop = { before: "system（VO）：阶段任务开启。", after: "system（VO）：阶段任务开启。" }
+  const input = "系统（VO）：阶段任务开启。\n林渊：你念完。"
+  assert.equal(
+    applyEdits(input, [noop, { before: "林渊：你念完。", after: "林渊：念完。" }]),
+    "系统（VO）：阶段任务开启。\n林渊：念完。",
+  )
+  assert.throws(() => applyEdits(input, [{ ...noop, after: "系统（VO）：任务开始。" }]))
+})
