@@ -1,3 +1,4 @@
+import { pilotText } from "../src/lib/drama/pilot"
 import { makeWord } from "../src/lib/drama/word"
 import { readFile, mkdir, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
@@ -80,7 +81,12 @@ async function main() {
             .join("")
           const name = safe + "_" + total + "集_" + id.slice(0, 8) + "_v" + (p.version + 1) + ".docx"
           await writeFile(resolve(folder, name), await makeWord(p.title, script), { mode: 0o600, flag: "wx" })
-          console.log("Word 已保存至", folder)
+          await writeFile(
+            resolve(folder, name.slice(0, -5) + "_短测报告.docx"),
+            await makeWord(p.title + " · 短测报告", pilotText(script, pilot), false, true),
+            { mode: 0o600, flag: "wx" },
+          )
+          console.log("剧本与短测报告 Word 已保存至", folder)
         } catch {
           console.warn("本地备份未写入，仍可从工作台下载。")
         }

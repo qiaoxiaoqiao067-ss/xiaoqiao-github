@@ -49,8 +49,8 @@ function PilotPanel({ script, info, saveReport }: { script: string; info: Pilot;
   return (
     <details className="ds-pilot">
       <summary>
-        {info.checks ? "V2.1" : "V2"} 短测报告 · {info.clips.length} 条投流素材 · {info.costs.length}{" "}
-        项制作建议
+        {info.skill ? "乔版 " + info.skill.version : info.checks ? "V2.1" : "V2"} 短测报告 ·{" "}
+        {info.clips.length} 条投流素材 · {info.costs.length} 项制作建议
       </summary>
       <div>
         <strong>开场与前三集</strong>
@@ -811,7 +811,9 @@ function Editor({
               </div>
               {view === "source" ? (
                 <>
-                  {!video && can && <NovelLocal key={p.id} title={p.title} apply={(source) => patch({ source })} />}
+                  {!video && can && (
+                    <NovelLocal key={p.id} title={p.title} apply={(source) => patch({ source })} />
+                  )}
                   {!p.final && !p.archived && edit && !active && (
                     <details open={!p.source || (!!busy && !!files.length)}>
                       <summary>
@@ -972,12 +974,12 @@ function Editor({
                       {local && (
                         <div className="ds-local">
                           <div className="ds-row">
-                            <h3>融合版 V2.1 · 跑量短测</h3>
+                            <h3>乔-小说转剧本跑量短测版</h3>
                             <span className="ds-small">
                               {online === null ? "检测服务中" : online ? "Mac 在线" : "Mac 离线"}
                             </span>
                           </div>
-                          <p>分集创作 → 保留自然对白 → 分别审查爽点、钩子和下集承接</p>
+                          <p>默认标准 V2.1 · 保留自然对白，逐集审查爽点、钩子和下集承接</p>
                           <p className="ds-small">
                             如需固定台词，在出稿要求中另起一行写「【保留原句】角色名：完整台词」。每句一行，保留原标点。
                           </p>

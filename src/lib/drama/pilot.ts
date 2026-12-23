@@ -28,7 +28,15 @@ const findings = z.object({
     .min(1)
     .max(6),
 })
+export const novelSkill = { id: "qiao-novel-to-script", version: "2.1.0" } as const
 export const pilotSchema = findings.extend({
+  skill: z
+    .object({
+      id: z.literal(novelSkill.id),
+      version: z.string().regex(/^\d+\.\d+\.\d+$/),
+      revision: z.string().regex(/^[a-f0-9]{12}$/),
+    })
+    .optional(),
   seconds: z.union([z.literal(60), z.literal(90), z.literal(120)]),
 })
 export type Pilot = z.infer<typeof pilotSchema>
@@ -102,6 +110,7 @@ export function pilotText(script: string, info: Pilot) {
     ].join("\n")
   })
   return [
+    ...(info.skill ? ["乔-小说转剧本跑量短测版 · " + info.skill.version + " · " + info.skill.revision] : []),
     "01　开场与前三集",
     info.opening,
     info.payoff,
@@ -119,7 +128,7 @@ export function pilotText(script: string, info: Pilot) {
     ...(info.checks
       ? [
           "05　逐集爽点与追看钩子",
-          "两项独立评级，末集评收束和余味。评级为文本判断。",
+          "两项独立评级，末集评收束和余味，尚无下集验证。评级为文本判断。",
           ...info.checks.map(
             (c) =>
               "第" +

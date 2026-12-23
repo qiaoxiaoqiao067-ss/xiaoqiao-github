@@ -68,12 +68,31 @@ test("long reviews can retain all exact edits and use studio scene headings", ()
 })
 
 import { applyEdits } from "../scripts/drama-adapt"
-import { section, validateHooks } from "../scripts/drama-fusion"
+import { loadQiaoSkill, validateHooks } from "../scripts/drama-fusion"
 
-test("fusion reads only the requested skill section, including nested rules", () => {
-  const raw = "# Skill\n## 方法\n规则\n### 子项\n内容\n## 其他\n不要加载"
-  assert.equal(section(raw, "## 方法"), "## 方法\n规则\n### 子项\n内容")
-  assert.throws(() => section(raw, "## missing"))
+import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+test("Qiao loads all references, isolates revisions and rejects incomplete or mismatched skills", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "qiao-test-"))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const root = join(home, "qiao-novel-to-script")
+  await mkdir(join(root, "references"), { recursive: true })
+  const manifest = (v: string) =>
+    writeFile(
+      join(root, "SKILL.md"),
+      '---\nname: qiao-novel-to-script\nmetadata:\n  version: "' + v + '"\n---\n流程',
+    )
+  await manifest("2.1.0")
+  await assert.rejects(loadQiaoSkill(home))
+  for (const key of ["writing", "review", "delivery"])
+    await writeFile(join(root, "references", key + ".md"), key + "-rule")
+  const loaded = await loadQiaoSkill(home)
+  assert.match(loaded.prompt, /流程[\s\S]*writing-rule[\s\S]*review-rule[\s\S]*delivery-rule/)
+  await writeFile(join(root, "references", "review.md"), "new")
+  assert.notEqual((await loadQiaoSkill(home)).cacheKey, loaded.cacheKey)
+  await manifest("2.0.0")
+  await assert.rejects(loadQiaoSkill(home))
 })
 test("fusion rejects missing, repeated or out-of-order hook reviews", () => {
   const one = { episode: 1, payoff: "反击", cut: "亮出协议", next: "父亲拒签" }
