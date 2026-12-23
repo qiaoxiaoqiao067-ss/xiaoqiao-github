@@ -58,14 +58,14 @@ async function main() {
     try {
       await check()
       const p = await readProject(space, job.id, job.version)
-      const script = await adapt(p, job, base, control.signal, async (label, n) => {
+      const { script, pilot } = await adapt(p, job, base, control.signal, async (label, n) => {
         done = n
         await check()
         await report("running", label)
       })
       await check()
       await report("running", "保存审校稿")
-      const out = await saveProject(space, { ...p, script, final: false })
+      const out = await saveProject(space, { ...p, script, pilot, final: false })
       if (!out) {
         const other = await readProject(space, p.id, p.version + 1)
         if (other.script !== script)

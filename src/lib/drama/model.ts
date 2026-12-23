@@ -1,3 +1,4 @@
+import { pilotSchema } from "./pilot"
 import { z } from "zod"
 export const stages = ["选题储备", "已立项", "素材校对", "剧本审校", "已定稿"]
 export const projectSchema = z.object({
@@ -12,13 +13,14 @@ export const projectSchema = z.object({
   source: z.string().max(1000000),
   file: z.string().max(1200),
   brief: z.string().max(2000),
+  pilot: pilotSchema.optional(),
   script: z.string().max(150000),
   final: z.boolean(),
   archived: z.boolean(),
   updated: z.string().max(50),
 })
 export type Project = z.infer<typeof projectSchema>
-export type Summary = Omit<Project, "source" | "script" | "brief" | "file"> & { step: number }
+export type Summary = Omit<Project, "source" | "script" | "brief" | "file" | "pilot"> & { step: number }
 export function blank(): Project {
   return {
     id: crypto.randomUUID(),

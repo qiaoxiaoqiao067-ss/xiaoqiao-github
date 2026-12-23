@@ -10,7 +10,7 @@ function escapeText(text: string) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
 }
-export async function makeWord(title: string, text: string, novel = false) {
+export async function makeWord(title: string, text: string, novel = false, report = false) {
   const { default: JSZip } = await import("jszip")
   const zip = new JSZip()
   zip.file(
@@ -58,6 +58,8 @@ export async function makeWord(title: string, text: string, novel = false) {
     .map((l) => l.trim())
     .filter(Boolean)
     .map((l) => {
+      if (report)
+        return paragraph(l, /^0[1-4]　/.test(l) ? 28 : 23, /^0[1-4]　/.test(l) || /^第\d+集 · /.test(l))
       if (novel) return paragraph(l, 24, /^第.{1,9}[章节卷]/.test(l))
       if (episode.test(l)) return paragraph(l, 32, true, true, epCount++ > 0)
       if (scene.test(l)) return paragraph(l, 28, true)
@@ -75,8 +77,8 @@ export async function makeWord(title: string, text: string, novel = false) {
   )
   return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" })
 }
-export async function download(title: string, text: string, novel = false) {
-  const buffer = await makeWord(title, text, novel)
+export async function download(title: string, text: string, novel = false, report = false) {
+  const buffer = await makeWord(report ? title + " · 短测报告" : title, text, novel, report)
   const url = URL.createObjectURL(
     new Blob([new Uint8Array(buffer)], {
       type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -84,7 +86,8 @@ export async function download(title: string, text: string, novel = false) {
   )
   const a = document.createElement("a")
   a.href = url
-  a.download = title.replace(/[\\/:*?"<>|]/g, "_") + (novel ? "_小说原文" : "_分场剧本") + ".docx"
+  a.download =
+    title.replace(/[\\/:*?"<>|]/g, "_") + (report ? "_短测报告" : novel ? "_小说原文" : "_分场剧本") + ".docx"
   document.body.appendChild(a)
   a.click()
   a.remove()

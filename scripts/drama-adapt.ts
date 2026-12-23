@@ -1,3 +1,4 @@
+import { measure, parsePilot } from "../src/lib/drama/pilot"
 import { fusionRules, validateHooks } from "./drama-fusion"
 import { spawn } from "node:child_process"
 import { homedir } from "node:os"
@@ -160,7 +161,7 @@ export async function adapt(
   progress: (label: string, done: number) => Promise<void>,
   invoke = codex,
 ) {
-  const dir = join(base, taskId(j), "fusion-v1")
+  const dir = join(base, taskId(j), "fusion-v2")
   await mkdir(join(dir, "empty"), { recursive: true, mode: 0o700 })
   const text = selectedText(p, j.options)
   if (!text) throw new StudioError("原文或版本无效。")
@@ -199,7 +200,7 @@ export async function adapt(
       signal,
       join(dir, "empty"),
     )
-  await progress("融合版 · 人物动机和冲突", 0)
+  await progress("V2 · 提炼卖点与观众期待", 0)
   const fusion = await Promise.all(
     (["plan", "write", "polish", "review"] as const).map((stage) => fusionRules(stage)),
   ).catch(() => {
@@ -207,10 +208,10 @@ export async function adapt(
   })
   const planRules = await instructions(["adaptation-analysis", "episode-planning"], [0, 1, 2])
   const plan = await get("plan", async () => {
-    await progress("分集规划 · 反击、回报与集尾悬念", 0)
+    await progress("前三集反转 · 规划素材和可复用场景", 0)
     return ask(
       planRules + fusion[0],
-      "以正文为准，修正OCR错字。给出简洁的人物欲望、各自说话习惯、关系、关键数值和伏笔表，再按第1至" +
+      "全程按跑量短测版执行。先提炼一句卖点，列明前三集各兑现什么，前十集可独立剪出的五条素材及各自角度（少于五集时每集一条），高成本场面如何合并复用。以正文为准，修正OCR错字。给出简洁的人物欲望、各自说话习惯、关系、关键数值和伏笔表，再按第1至" +
         count +
         "集逐集用一行规划原文范围、开头如何接上集、冲突升级、主角变招和本集兑现、最后可见画面、留给下集的具体问题。关键集按六节拍简写。每集不超过130字。完整覆盖选区，末集不续写。",
       { text },
@@ -228,11 +229,13 @@ export async function adapt(
       to +
       "集共" +
       (to - from + 1) +
-      "集中文竖屏剧本。剧本要完整展开，每集约" +
-      Math.round(seconds * 7.5) +
-      "个中文字符、2至3场。可发声对白含VO和OS尽量不超过每秒3个汉字的预算，动作集更短。集名不要剧透。先推敲本集的实际回报与下一集首个动作再落笔，严格执行创作资料的出稿要求。原著事件和关键数值准确，人物有各自说话方式，少旁白，不复述上集，系统用系统（VO），动作可拍，避免血腥。开场有冲突，结尾有悬念。仅输出纯文本。首行“第" +
+      "集中文竖屏短测剧本。第一句必须说清矛盾。先写完整反击再删重复说明。每集连同人物行、动作和标点目标" +
+      Math.round(seconds * 6.67) +
+      "至" +
+      Math.round(seconds * 9.44) +
+      "个字符、2至3场。每集原则上12–20条△行，能合并的动作写一行。每场保留人际交锋或有性格的短句。减少纯打斗，一战一变招一反馈。可发声对白含VO和OS尽量不超过每秒3个汉字的预算，动作集更短。集名不要剧透。先推敲本集的实际回报与下一集首个动作再落笔，严格执行创作资料的出稿要求。原著事件和关键数值准确，人物有各自说话方式，少旁白，不复述上集，系统用系统（VO），动作可拍，避免血腥。开场有冲突，结尾有悬念。仅输出纯文本。首行“第" +
       from +
-      "集　短集名”。场号每集从1开始，阿拉伯数字。每场必须列出全部出场或发声角色、有△动作。每句话单独一行。关键身份或关系在首次出场时用短字幕点明，避免剧透。音效、屏幕字用△【音效】、△【字幕】。禁止章节介绍、Markdown、待核、解说、集尾标签。按以下示例排版，不使用示例故事：\n" +
+      "集　短集名”。场号每集从1开始，阿拉伯数字。每场必须列出全部出场或发声角色、有△动作。每句话单独一行。首集关键关系可合用一条短字幕，禁止为配角逐人写身份卡，避免剧透。音效、屏幕字用△【音效】、△【字幕】。禁止章节介绍、Markdown、待核、解说、集尾标签。按以下示例排版，不使用示例故事：\n" +
       template
     const data = { plan, 上集结尾: completed.at(-1)?.slice(-1100), text }
     const block = await get("script-" + from, async () => {
@@ -251,14 +254,15 @@ export async function adapt(
     completed.push(block)
   }
   const original = applyEdits(completed.join("\n\n"), [])
-  await progress("精修对白与动作 · 检查节奏", count)
+  await progress("短测节奏 · 精简对白和高成本动作", count)
   const draft = await get("polished", async () => {
     const task =
-      '你是对白和动作编辑。通读全部集，逐集挑最值得改的1至3处，已达到标准的可保留。把解释、空泛情绪和同质化台词换成有潜台词的短句和具体可拍的动作。压缩超时对白，动作戏写清限制和变招。保留出稿要求的关键台词及切点，禁止更改场序、角色、事实和数值。只输出JSON对象 {"changes":[{"before":"全稿唯一且逐字一致的原句","after":"替换句"}]}，所有替换互不重叠。'
+      '你是短测对白和动作编辑。重点压缩节奏检查中偏长的集、整段数值及高成本动作，减少重复场面，用已有人物回应替代特效。不得扩写凑字或改原作金句。通读全部集，逐集挑最值得改的1至3处，已达到标准的可保留。把解释、空泛情绪和同质化台词换成有潜台词的短句和具体可拍的动作。压缩超时对白，动作戏写清限制和变招。保留出稿要求的关键台词及切点，禁止更改场序、角色、事实和数值。只输出JSON对象 {"changes":[{"before":"全稿唯一且逐字一致的原句","after":"替换句"}]}，所有替换互不重叠。'
     for (let i = 1; i <= 2; i++) {
       const raw = await get("polish-" + i, () =>
         ask(fusion[2], task + (i === 2 ? "上次匹配失败，请减少改动，before含角色名或动作标记。" : ""), {
           plan,
+          节奏检查: measure(original, seconds).map((r) => [r.episode, r.size, r.spoken, r.cues, r.risks]),
           draft: original,
         }),
       )
@@ -271,10 +275,10 @@ export async function adapt(
     }
     throw new StudioError("对白精修未能准确匹配，已保留分集原稿。")
   })
-  await progress("逐集审校 · 回报、悬念与下集承接", count)
+  await progress("逐集审校 · 开场、反转与下集承接", count)
   const gates = await instructions(["script-review", "compliance-review", "continuity-record"], [0, 4, 5])
   const reviewTask =
-    '优先检查首集：若观众无法从画面确定关键人物之间不应保密的亲属或利益关系（例如亲生和收养），务必在首次出场动作后补一行△【人物字幕】点明。检查动作连续（例如合上文件后不能直接读到内页）、角色台词归属，避免把字幕音效列为人物。逐集检查情绪递进、反击是否有效、悬念能否在下集开头得到回应、片尾有没有提前泄底；检查出稿要求和关键台词，必要时精确修改。必须填写以下JSON对象的顶层hooks数组，覆盖每集并按顺序排列，每项为{"episode":集号数字,"payoff":"本集兑现的具体事件","cut":"各不相同的最后动作或台词","next":"下一集实际如何承接，末集写选区终点"}。每栏精简到约20字。' +
+    '短测版审核。核实首句、前三集兑现、后续每次成长都有情绪反馈。只保留观众看懂反转所需的因果，不为逐章还原而补回已删的背景、数值或过场。必要身份限一条简短字幕，保留出稿要求的卡点，避免扩写。检查动作连续（例如合上文件后不能直接读到内页）、角色台词归属，避免把字幕音效列为人物。逐集检查情绪递进、反击是否有效、悬念能否在下集开头得到回应、片尾有没有提前泄底；检查出稿要求和关键台词，必要时精确修改。必须填写以下JSON对象的顶层hooks数组，覆盖每集并按顺序排列，每项为{"episode":集号数字,"payoff":"本集兑现的具体事件","cut":"各不相同的最后动作或台词","next":"下一集实际如何承接，末集写选区终点"}。每栏精简到约20字。' +
     '依据小说正文复核全部集，重点检查是否遗漏情节、跨集跳跃、重复、人物称呼、道具、时序、数值、合规与每场人物行。保留细节和剧情，不将虚构系统和凶兽战斗一概删除。对问题给出可以直接应用的最小替换。只输出合法 JSON 对象 {"business":"PASS","compliance":"PASS","notes":"简明写复审结果与连续性记录","hooks":[{"episode":1,"payoff":"回报","cut":"切点","next":"承接"}],"changes":[{"before":"唯一且逐字存在的原稿片段","after":"改正文"}]}，无问题 changes 为空数组。hooks必须逐集写满，共' +
     count +
     "条。严禁重叠替换。PASS 表示应用这些修改后通过，否则用 FAIL。"
@@ -302,5 +306,33 @@ export async function adapt(
   if (result.length > 150000) throw new StudioError("超出项目字数上限，请减少集数。")
   const issue = checkEpisodes(result, 1, count)
   if (issue) throw new StudioError(issue)
-  return result
+  await progress("投流素材与制作成本 · 核对剪辑起止", count)
+  const rows = measure(result, seconds)
+  const limit = Math.min(10, count)
+  const task =
+    "对已通过审校的短测剧本给出剪辑建议，不改正文。核对前3秒、前30秒、前三集主要反转能否留人，指出最可能流失处及改法。前" +
+    limit +
+    "集挑" +
+    Math.min(5, count) +
+    "个不同集的可独立投流片段，每条在单集内从具体台词或动作到新悬念，覆盖不同卖点。start和end取该集标好的行号整数，start小于end，禁止选标题、人物行、场次行。指出全剧2至4处具体的高成本场面及复用拍法，短篇至少1处。只输出JSON，不虚构数据，各文本字段不超过80字。" +
+    '{"opening":"开场判断及改法","payoff":"前三集兑现及风险","clips":[{"episode":1,"start":4,"end":10,"angle":"卖点","reason":"哪句开剪，为什么此处切"}],"costs":[{"episode":1,"risk":"制作难点","saving":"低成本替代拍法"}]}'
+  const numbered = rows.map((r) => ({ 集: r.episode, 正文: r.lines.map((l, i) => i + 1 + " " + l) }))
+  for (let pass = 1; pass <= 3; pass++) {
+    const raw = await get("pilot-" + pass, () =>
+      ask(
+        fusion[3],
+        task +
+          (pass > 1
+            ? "上次行号或格式不符，注意按各集编号逐一匹配，首尾选实际对白或△行动，集数必须互不相同。"
+            : ""),
+        { numbered },
+      ),
+    )
+    try {
+      return { script: result, pilot: parsePilot(raw, result, seconds) }
+    } catch {
+      if (pass === 3) throw new StudioError("短测素材未能匹配原稿，已保留本机审校稿。")
+    }
+  }
+  throw new StudioError("请检查短测报告。")
 }

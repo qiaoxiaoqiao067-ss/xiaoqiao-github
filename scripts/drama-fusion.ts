@@ -32,11 +32,12 @@ const visual: Rule = [
   "## 核心原则",
   "## 五、实战检查清单",
 ]
+const commercial: Rule = [short + "references/24-卡点设计.md", "## 五、跨模式通用准则", "## 七、卡点常见错误"]
 const stages = {
-  plan: [craft, beats, conflict],
+  plan: [commercial, craft, beats, conflict],
   write: [beats, conflict, show, dialogue, action],
   polish: [dialogue, show, visual, action],
-  review: [craft, [team + "skills/script-review-skill/SKILL.md", "### 业务审核清单"] as Rule],
+  review: [commercial, craft, [team + "skills/script-review-skill/SKILL.md", "### 业务审核清单"] as Rule],
 }
 export function section(raw: string, heading: string) {
   const lines = raw.split(/\r?\n/)
@@ -54,9 +55,12 @@ export async function fusionRules(stage: keyof typeof stages, home = skillHome) 
       return "【" + file + "】\n" + headings.map((h) => section(raw, h)).join("\n")
     }),
   )
-  return "\n【融合版创作标准】\n" + standard + "\n" + parts.join("\n")
+  return "\n【融合版 V2 跑量短测】\n" + standard + "\n" + parts.join("\n")
 }
 export const standard = [
+  "首句直指损失或选择，争取前3秒起冲突，10秒内讲清谁对谁、为什么。前30秒可独立剪出冲突与转折，少身份卡。前3集内兑现题材最大的反转，短于3集则在选区内完成。可跨章压缩，因果清楚。",
+  "每15–20秒用动作或关系推动一次，前十集规划至少五个不同集的独立投流片段，短项目每集一个。主角变强必须及时让对手或亲近者看到后果，避免连续多集重复战斗。强调观众能听懂的短句。",
+  "制作节制：每集2–3场，场景、服化道、角色能复用就复用。减少人群、群怪、特效连招、面板报数。用局部画面、音效和人物反应表现规模，重要对比只亮决定胜负的数字。",
   "开场第一画面或第一句直接进入主角的困境。背景和身份从道具、动作或短字幕自然交代。",
   "压力逐级加码。对手有合理动机。让主角抓住对方的逻辑或行为漏洞，用自己的决定完成一次有代价的反击。每集兑现一个具体回报，允许代价和失落。",
   "短句口语交锋，一句一行，用词符合身份。关键处允许停顿和长短变化。用对方的反应、随手的小动作和道具表现潜台词，不堆形容词或重复口号。",

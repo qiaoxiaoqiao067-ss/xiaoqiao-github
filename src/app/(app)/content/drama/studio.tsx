@@ -24,6 +24,7 @@ import {
 } from "lucide-react"
 import { blank, flaws, stages, summary, template, type Project, type Summary } from "@/lib/drama/model"
 import { extractDoc, request, scan } from "@/lib/drama/media"
+import { measure, pilotText, type Pilot } from "@/lib/drama/pilot"
 import { download } from "@/lib/drama/word"
 import { selectedText, spec, type RunState } from "@/lib/drama/local"
 import "./studio.css"
@@ -38,6 +39,62 @@ function Icon({ type }: { type: Project["channel"] }) {
     <span className={"ds-icon " + (type || "pending")}>
       <Glyph size={21} strokeWidth={1.7} />
     </span>
+  )
+}
+
+function PilotPanel({ script, info, saveReport }: { script: string; info: Pilot; saveReport: () => void }) {
+  const rows = measure(script, info.seconds)
+  const flags = rows.filter((r) => r.risks)
+  return (
+    <details className="ds-pilot">
+      <summary>
+        V2 短测报告 · {info.clips.length} 条投流素材 · {info.costs.length} 项制作建议
+      </summary>
+      <div>
+        <strong>开场与前三集</strong>
+        <p>{info.opening}</p>
+        <p>{info.payoff}</p>
+      </div>
+      <details>
+        <summary>查看剪辑起止与卖点</summary>
+        {info.clips.map((c) => {
+          const lines = rows[c.episode - 1]?.lines
+          return (
+            <div key={c.episode}>
+              <strong>
+                第{c.episode}集 · {c.angle}
+              </strong>
+              <p>起　{lines?.[c.start - 1]}</p>
+              <p>止　{lines?.[c.end - 1]}</p>
+              <small>{c.reason}</small>
+            </div>
+          )
+        })}
+      </details>
+      <details>
+        <summary>节奏与制作成本</summary>
+        {info.costs.map((c, i) => (
+          <div key={i}>
+            <strong>
+              第{c.episode}集 · {c.risk}
+            </strong>
+            <p>{c.saving}</p>
+          </div>
+        ))}
+        <div>
+          <strong>优先试读</strong>
+          <p>
+            {flags.map((r) => "第" + r.episode + "集（" + r.risks + "）").join("、") ||
+              "第1至" + Math.min(3, rows.length) + "集"}
+          </p>
+          <small>按每秒 3 个口播字筛查。画面提示含字幕与音效。时长和制作成本以试拍为准。</small>
+        </div>
+      </details>
+      <button onClick={saveReport}>
+        <Download />
+        下载短测报告
+      </button>
+    </details>
   )
 }
 
@@ -368,7 +425,9 @@ function Editor({
           set(project)
           setSaved(project)
           tab("script")
-          setNote(shouldDownload ? "审校稿已保存。若浏览器未下载，请点击「下载 Word 剧本」。" : "审校稿已保存")
+          setNote(
+            shouldDownload ? "审校稿已保存。若浏览器未下载，请点击「下载 Word 剧本」。" : "审校稿已保存",
+          )
           if (shouldDownload)
             try {
               await download(project.title, project.script)
@@ -390,7 +449,10 @@ function Editor({
       } catch (e) {
         if (!live || controller !== pending) return
         setOnline(null)
-        if (auto.current) setNote(errorText(e).includes("登录已过期") ? errorText(e) : "进度暂时无法同步，正在重连，请勿重复提交。")
+        if (auto.current)
+          setNote(
+            errorText(e).includes("登录已过期") ? errorText(e) : "进度暂时无法同步，正在重连，请勿重复提交。",
+          )
         timer = setTimeout(poll, 10000)
       } finally {
         clearTimeout(timeout)
@@ -443,6 +505,8 @@ function Editor({
       meta(true)
       throw Error("请填写剧名和选题情报。")
     }
+    if (value.script !== saved.script || value.source !== saved.source || value.id !== saved.id)
+      value = { ...value, pilot: undefined }
     const { project } = await request<{ project: Project }>({ job: "save", project: value })
     set(project)
     setSaved(project)
@@ -519,6 +583,7 @@ function Editor({
       const needsCheck = sample.includes("【待核】") && !text.includes("待核")
       const project = {
         ...p,
+        pilot: undefined,
         script:
           text + (needsCheck ? "\n【待核】原素材有未确认的内容，请核对逐句稿或小说原文，再移除此行。" : ""),
       }
@@ -888,12 +953,12 @@ function Editor({
                       {local && (
                         <div className="ds-local">
                           <div className="ds-row">
-                            <h3>本机小说改编 · 融合版</h3>
+                            <h3>融合版 V2 · 跑量短测</h3>
                             <span className="ds-small">
                               {online === null ? "检测服务中" : online ? "Mac 在线" : "Mac 离线"}
                             </span>
                           </div>
-                          <p>规划分集与钩子 → 分场创作 → 精修对白和动作 → 逐集审校</p>
+                          <p>提炼卖点 → 分集创作 → 精修审校 → 检查节奏、投流素材和制作成本</p>
                           <div className="ds-fields">
                             <label>
                               集数（1–30）
@@ -927,7 +992,7 @@ function Editor({
                           </label>
                           <p>
                             使用所有者 Mac 上的 Codex 额度。所选原文和编剧要求会发送给
-                            Codex。完成后保存为审校稿，留在此页将自动下载 Word。
+                            Codex。完成后自动保存审校稿和短测报告。留在此页将自动下载 Word 剧本。
                           </p>
                           {online === false && (
                             <p className="ds-warning">
@@ -970,6 +1035,22 @@ function Editor({
                       </button>
                     )}
                   </div>
+                  {p.pilot && p.script && p.script === saved.script && p.source === saved.source && (
+                    <PilotPanel
+                      script={p.script}
+                      info={p.pilot}
+                      saveReport={() => {
+                        const report = p.pilot
+                        if (report)
+                          void run("正在导出短测报告", () =>
+                            download(p.title, pilotText(p.script, report), false, true),
+                          )
+                      }}
+                    />
+                  )}
+                  {p.pilot && (p.script !== saved.script || p.source !== saved.source) && (
+                    <small>正文已变动，保存后原稿的剪辑定位将失效。</small>
+                  )}
                   {!p.final && (
                     <>
                       <p>请核对每场的人物、动作、对白及 OS / VO。定稿时会检查分集、场次和待核标记。</p>

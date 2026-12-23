@@ -675,3 +675,17 @@
 .ds-local h3 {
   margin: 0;
 }
+
+.ds-block .ds-pilot {
+  background: #f3f8f4;
+  padding: 14px 18px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.ds .ds-pilot details {
+  border-top: 1px solid var(--edge);
+  padding-top: 12px;
+}
+.ds .ds-pilot p { margin: 5px 0; line-height: 1.65; }
+.ds .ds-pilot small { color: #476252; }
