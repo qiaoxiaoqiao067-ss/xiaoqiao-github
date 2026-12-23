@@ -648,3 +648,30 @@
     padding: 6px 9px;
   }
 }
+.ds-local,
+.ds-tracking {
+  display: grid;
+  gap: 14px;
+  border: 1px solid #b6d3c9;
+  border-radius: 14px;
+  background: #f4faf6;
+  padding: 20px;
+}
+.ds-tracking {
+  position: sticky;
+  bottom: 14px;
+  box-shadow: 0 6px 23px #07352718;
+  font-size: 14px;
+  z-index: 4;
+}
+.ds-tracking progress {
+  width: 100%;
+  height: 9px;
+  accent-color: #176353;
+}
+.ds-local .ds-primary {
+  justify-content: center;
+}
+.ds-local h3 {
+  margin: 0;
+}

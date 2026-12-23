@@ -1,0 +1,56 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import { checkEpisodes, spec, selectedText } from "../src/lib/drama/local"
+import { blank } from "../src/lib/drama/model"
+import { revise } from "../scripts/drama-adapt"
+import { makeWord } from "../src/lib/drama/word"
+import JSZip from "jszip"
+const episode = (n: number) =>
+  "第" +
+  n +
+  "集　风起\n" +
+  [1, 2]
+    .map(
+      (i) =>
+        "第" +
+        i +
+        "场 小屋 日 内\n人物：明月、李华\n△明月走到门前。\n明月：还有多久？\n李华：快到了。\n" +
+        "△雨水顺着窗台落下。\n".repeat(15),
+    )
+    .join("\n")
+test("numbering, missing scenes and unchecked lines block export", () => {
+  const text = episode(1) + episode(2)
+  assert.equal(checkEpisodes(text, 1, 2), "")
+  assert.ok(checkEpisodes(text, 1, 3))
+  assert.ok(checkEpisodes(text.replace("第2集", "第3集"), 1, 2))
+  assert.ok(checkEpisodes(text.replace("第2场", "第3场"), 1, 2))
+  assert.ok(checkEpisodes(text + "△待核", 1, 2))
+})
+test("range constrained and no archived, video or final", () => {
+  const o = spec.parse({ count: 20, start: 2, end: 5, seconds: 90, genre: "都市" })
+  const p = { ...blank(), channel: "novel" as const, source: "这是一段小说" }
+  assert.equal(selectedText(p, o), "是一段小")
+  for (const prop of [{ final: true }, { archived: true }, { channel: "video" as const }])
+    assert.equal(selectedText({ ...p, ...prop }, o), "")
+  for (const bad of [{ count: 0 }, { count: 31 }, { end: 60002 }, { start: 12 }])
+    assert.equal(spec.safeParse({ ...o, ...bad }).success, false)
+})
+test("review uses only unique exact edits and blocks failed review", () => {
+  const rpt = {
+    business: "PASS",
+    compliance: "PASS",
+    notes: "",
+    changes: [{ before: "一片月光", after: "一束月光" }],
+  }
+  assert.equal(revise("一片月光", JSON.stringify(rpt)), "一束月光")
+  for (const s of ["一片月光一片月光", "不是原句"]) assert.throws(() => revise(s, JSON.stringify(rpt)))
+  assert.throws(() => revise("一片月光", JSON.stringify({ ...rpt, business: "FAIL" })))
+})
+test("twenty episodes retained in DOCX", async () => {
+  const text = Array.from({ length: 20 }, (_, i) => episode(i + 1)).join("\n")
+  const xml = await (await JSZip.loadAsync(await makeWord("测试", text)))
+    .file("word/document.xml")!
+    .async("string")
+  assert.equal(xml.match(/第\d+集/g)?.length, 20)
+  assert.equal(xml.match(/w:pageBreakBefore/g)?.length, 19)
+})

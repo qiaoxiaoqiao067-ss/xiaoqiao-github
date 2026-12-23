@@ -18,7 +18,12 @@ async function handle(req: Request) {
     const space = access.workspaceId
     if (read) {
       const params = new URL(req.url).searchParams
-      if (!params.has("id")) return ok({ projects: await listProjects(space), editable: access.canEdit })
+      if (!params.has("id"))
+        return ok({
+          projects: await listProjects(space),
+          editable: access.canEdit,
+          localOwner: access.role === "owner" && access.ownerId === user.id,
+        })
       const id = z.string().uuid().parse(params.get("id"))
       const version = z.coerce.number().int().positive().parse(params.get("version"))
       return ok({ project: await readProject(space, id, version) })

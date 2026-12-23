@@ -63,3 +63,22 @@ test("multipart novel to editable document text", async () => {
   assert.equal(res.status, 200)
   assert.ok((await res.json()).text.includes(input))
 })
+test("personal Codex queue rejects unauthenticated, view-only and collaborator roles", async () => {
+  mock("../src/lib/drama/queue", {
+    queue: () => {
+      throw Error("must not access queue")
+    },
+  })
+  const { POST: submit } = require("../src/app/api/drama/local/route")
+  for (const key of ["none", "view", "edit"]) {
+    role = key
+    const res = await submit(
+      new Request(url + "/local", {
+        method: "POST",
+        headers: { Host: "test.local", Origin: "https://test.local", "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "start" }),
+      }),
+    )
+    assert.equal(res.status, key === "none" ? 401 : 403)
+  }
+})
