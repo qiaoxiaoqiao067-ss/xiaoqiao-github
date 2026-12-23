@@ -54,6 +54,14 @@ function PilotPanel({ script, info, saveReport }: { script: string; info: Pilot;
         {info.clips.length} 条投流素材 · {info.costs.length} 项制作建议
       </summary>
       <div>
+        {info.refinement && (
+          <p>
+            定稿精修 · 采纳 {info.refinement.adopted} 组，退回 {info.refinement.rejected} 组。
+            {info.refinement.changed.length
+              ? "调整第 " + info.refinement.changed.join("、") + " 集。"
+              : "保留原审校稿。"}
+          </p>
+        )}
         <strong>开场与前三集</strong>
         <p>{info.opening}</p>
         <p>{info.payoff}</p>
@@ -1003,7 +1011,7 @@ function Editor({
                               {online === null ? "检测服务中" : online ? "Mac 在线" : "Mac 离线"}
                             </span>
                           </div>
-                          <p>默认标准 V2.1 · 保留自然对白，逐集审查爽点、钩子和下集承接</p>
+                          <p>默认 V2.1.1 · 逐集审校 → 局部精修 → 改前改后对读，保留自然对白</p>
                           <p className="ds-small">
                             如需固定台词，在出稿要求中另起一行写「【保留原句】角色名：完整台词」。每句一行，保留原标点。
                           </p>

@@ -83,15 +83,18 @@ test("Qiao loads all references, isolates revisions and rejects incomplete or mi
       join(root, "SKILL.md"),
       '---\nname: qiao-novel-to-script\nmetadata:\n  version: "' + v + '"\n---\n流程',
     )
-  await manifest("2.1.0")
+  await manifest("2.1.1")
   await assert.rejects(loadQiaoSkill(home))
-  for (const key of ["writing", "review", "delivery"])
+  for (const key of ["writing", "review", "delivery", "fine-edit"])
     await writeFile(join(root, "references", key + ".md"), key + "-rule")
   const loaded = await loadQiaoSkill(home)
-  assert.match(loaded.prompt, /流程[\s\S]*writing-rule[\s\S]*review-rule[\s\S]*delivery-rule/)
+  assert.match(
+    loaded.prompt,
+    /流程[\s\S]*writing-rule[\s\S]*review-rule[\s\S]*delivery-rule[\s\S]*fine-edit-rule/,
+  )
   await writeFile(join(root, "references", "review.md"), "new")
   assert.notEqual((await loadQiaoSkill(home)).cacheKey, loaded.cacheKey)
-  await manifest("2.0.0")
+  await manifest("2.1.0")
   await assert.rejects(loadQiaoSkill(home))
 })
 test("fusion rejects missing, repeated or out-of-order hook reviews", () => {
@@ -134,4 +137,87 @@ test("an unchanged suggestion cannot invalidate other exact edits", () => {
     "系统（VO）：阶段任务开启。\n林渊：念完。",
   )
   assert.throws(() => applyEdits(input, [{ ...noop, after: "系统（VO）：任务开始。" }]))
+})
+
+import { applyGroups, refine, EditIssue } from "../scripts/drama-refine"
+const baseText = episode(1) + episode(2)
+const door = { episode: 1, start: 4, end: 4, anchor: "△明月", after: "△明月拉开门，门外空无一人。" }
+const meet = { ...door, episode: 2, after: "△明月握着门把，李华从门后走出来。" }
+const linked = { reason: "动作承接", edits: [door, meet] }
+const noCache = async (_: string, work: () => Promise<string>) => work()
+const silent = async () => {}
+test("independent review accepts or rolls back both ends and preserves untouched lines", async () => {
+  const title = { episode: 2, start: 1, end: 1, anchor: "第2集", after: "第2集　门后" }
+  const changes = { groups: [linked, { reason: "集名", edits: [title] }] }
+  for (const keep of [true, false]) {
+    const replies = [
+      changes,
+      {
+        continuous: true,
+        decisions: [
+          { group: 1, keep, why: "测试对读" },
+          { group: 2, keep: false, why: "提前揭晓" },
+        ],
+      },
+    ]
+    const { script, summary } = await refine(
+      baseText,
+      "",
+      "原文",
+      2,
+      90,
+      async () => JSON.stringify(replies.shift()),
+      noCache,
+      silent,
+    )
+    assert.deepEqual(summary.changed, keep ? [1, 2] : [])
+    assert.equal(summary.rejected, keep ? 1 : 2)
+    assert.equal(script, keep ? applyGroups(baseText, "", 2, [linked]) : baseText)
+    assert.equal(script.includes(door.after), keep)
+    assert.equal(script.includes(meet.after), keep)
+    assert.ok(!script.includes("集　门后"))
+  }
+})
+test("protected lines may not be moved, duplicated or removed even when another occurrence remains", () => {
+  const brief = "【保留原句】明月：还有多久？"
+  for (const after of ["明月：还要多久？", "明月：还有多久？\n明月：还有多久？", ""]) {
+    assert.throws(
+      () =>
+        applyGroups(baseText, brief, 2, [
+          { reason: "测试", edits: [{ episode: 1, start: 5, end: 5, anchor: "明月：", after }] },
+        ]),
+      EditIssue,
+    )
+  }
+})
+test("invalid anchors, overlap and changed numbering are blocked", () => {
+  for (const change of [
+    { ...door, anchor: "△错行" },
+    { ...door, start: 100, end: 101 },
+    { ...door, after: "第1集　风起" },
+    { ...door, start: 1, anchor: "第1集" },
+  ]) {
+    assert.throws(() => applyGroups(baseText, "", 2, [{ reason: "测试", edits: [change] }]), EditIssue)
+  }
+  assert.throws(() => applyGroups(baseText, "", 2, [linked, linked]), EditIssue)
+})
+test("invalid verdicts retry once, never silently accepting an unchecked draft", async () => {
+  let calls = 0
+  const ask = async () =>
+    JSON.stringify(++calls % 2 ? { groups: [linked] } : { decisions: [], continuous: true })
+  await assert.rejects(refine(baseText, "", "原文", 2, 90, ask, noCache, silent), EditIssue)
+  assert.equal(calls, 4)
+  const replies = [{ groups: [] }, { decisions: [], continuous: true }]
+  const r = await refine(
+    baseText,
+    "",
+    "原文",
+    2,
+    90,
+    async () => JSON.stringify(replies.shift()),
+    noCache,
+    silent,
+  )
+  assert.equal(r.script, baseText)
+  assert.deepEqual(r.summary.changed, [])
 })

@@ -28,8 +28,15 @@ const findings = z.object({
     .min(1)
     .max(6),
 })
-export const novelSkill = { id: "qiao-novel-to-script", version: "2.1.0" } as const
+export const novelSkill = { id: "qiao-novel-to-script", version: "2.1.1" } as const
 export const pilotSchema = findings.extend({
+  refinement: z
+    .object({
+      changed: z.array(index).max(30),
+      adopted: z.number().int().nonnegative(),
+      rejected: z.number().int().nonnegative(),
+    })
+    .optional(),
   skill: z
     .object({
       id: z.literal(novelSkill.id),
@@ -111,6 +118,18 @@ export function pilotText(script: string, info: Pilot) {
   })
   return [
     ...(info.skill ? ["乔-小说转剧本跑量短测版 · " + info.skill.version + " · " + info.skill.revision] : []),
+    ...(info.refinement
+      ? [
+          "定稿精修 · 采纳 " +
+            info.refinement.adopted +
+            " 组，退回 " +
+            info.refinement.rejected +
+            " 组。" +
+            (info.refinement.changed.length
+              ? "调整第 " + info.refinement.changed.join("、") + " 集。"
+              : "保留原审校稿。"),
+        ]
+      : []),
     "01　开场与前三集",
     info.opening,
     info.payoff,

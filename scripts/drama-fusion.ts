@@ -8,7 +8,13 @@ import { novelSkill } from "../src/lib/drama/pilot"
 
 // Snapshot all writing instructions once per job. Never mix cached drafts from different revisions.
 export async function loadQiaoSkill(home = join(homedir(), ".codex", "skills")) {
-  const files = ["SKILL.md", "references/writing.md", "references/review.md", "references/delivery.md"]
+  const files = [
+    "SKILL.md",
+    "references/writing.md",
+    "references/review.md",
+    "references/delivery.md",
+    "references/fine-edit.md",
+  ]
   const parts = await Promise.all(files.map((file) => readFile(join(home, novelSkill.id, file), "utf8")))
   const header = parts[0].replace(/\r\n/g, "\n").match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? ""
   const name = header.match(/^name: *([\w-]+) *$/m)?.[1]

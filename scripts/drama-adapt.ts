@@ -1,3 +1,4 @@
+import { refine, EditIssue } from "./drama-refine"
 import { measure, parsePilot, novelSkill } from "../src/lib/drama/pilot"
 import { missingQuote, loadQiaoSkill, validateHooks } from "./drama-fusion"
 import { spawn } from "node:child_process"
@@ -142,7 +143,7 @@ export async function adapt(
 ) {
   const skill = await loadQiaoSkill().catch(() => {
     throw new StudioError(
-      "请在 Mac 安装完整的「乔-小说转剧本跑量短测版」2.1.0，检查 SKILL.md 和三份 references 文件。",
+      "请在 Mac 安装完整的「乔-小说转剧本跑量短测版」2.1.1，检查 SKILL.md 和四份 references 文件。",
     )
   })
   const dir = join(base, taskId(j), skill.cacheKey)
@@ -190,7 +191,7 @@ export async function adapt(
     return ask(
       "全程按跑量短测版执行。先提炼一句卖点，列明前三集各兑现什么，前十集可独立剪出的五条素材及各自角度（少于五集时每集一条），高成本场面如何合并复用。以正文为准，修正OCR错字。给出简洁的人物欲望、各自说话习惯、关系、关键数值和伏笔表，再按第1至" +
         count +
-        "集逐集用一行规划原文范围、开头如何接上集、冲突升级、主角变招和本集兑现、最后可见画面、留给下集的具体问题。关键集写清证据、反击、反馈与留白。每集不超过130字。完整覆盖选区，末集不续写。",
+        "集逐集用一行规划原文范围、开头如何接上集、冲突升级、主角变招和本集兑现、最后可见画面、留给下集的具体问题。关键集写清证据、反击、反馈与留白。特别检查是否有整集停在准备或报名，把紧接着的第一次实胜尽量留在本集。给对手一个不得不做的决定，让下一集第一场接住。每集不超过130字。完整覆盖选区，末集不续写。",
       { text },
     )
   })
@@ -273,7 +274,7 @@ export async function adapt(
     '依据小说正文复核全部集，重点检查是否遗漏情节、跨集跳跃、重复、人物称呼、道具、时序、数值、合规与每场人物行。保留细节和剧情，不将虚构系统和凶兽战斗一概删除。对问题给出可以直接应用的最小替换。只输出合法 JSON 对象 {"business":"PASS","compliance":"PASS","notes":"简明写复审结果与连续性记录","hooks":[{"episode":1,"payoff":"回报","cut":"切点","next":"承接"}],"changes":[{"before":"唯一且逐字存在的原稿片段","after":"改正文"}]}，无问题 changes 为空数组。hooks必须逐集写满，共' +
     count +
     "条。严禁重叠替换。PASS 表示应用这些修改后通过，否则用 FAIL。"
-  const result = await get("reviewed", async () => {
+  const reviewed = await get("reviewed", async () => {
     let retry = ""
     for (let pass = 1; pass <= 2; pass++) {
       const raw = await get("review-" + pass, () => ask(reviewTask + retry, { plan, draft, text }))
@@ -291,6 +292,19 @@ export async function adapt(
       }
     }
     throw new Error()
+  })
+  const { script: result, summary: refinement } = await refine(
+    reviewed,
+    p.brief,
+    text,
+    count,
+    seconds,
+    ask,
+    get,
+    progress,
+  ).catch((e) => {
+    if (e instanceof EditIssue) throw new StudioError(e.message)
+    throw e
   })
   const lost = missingQuote(result, p.brief)
   if (lost) throw new StudioError(lost)
@@ -323,6 +337,7 @@ export async function adapt(
         script: result,
         pilot: {
           ...parsePilot(raw, result, seconds, true),
+          refinement,
           skill: { ...novelSkill, revision: skill.revision },
         },
       }
