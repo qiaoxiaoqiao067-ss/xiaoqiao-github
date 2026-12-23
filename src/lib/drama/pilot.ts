@@ -9,8 +9,18 @@ const clip = z.object({
   angle: note,
   reason: note,
 })
+const grade = z.enum(["强", "中", "弱"])
+const episodeCheck = z.object({
+  episode: index,
+  reward: grade,
+  result: note,
+  hook: grade,
+  cut: note,
+  bridge: note,
+})
 const findings = z.object({
   opening: note,
+  checks: z.array(episodeCheck).min(1).max(30).optional(),
   payoff: note,
   clips: z.array(clip).min(1).max(10),
   costs: z
@@ -52,9 +62,14 @@ export function measure(script: string, seconds: number) {
       return { episode: i + 1, lines, spoken, cues, size, scenes, risks }
     })
 }
-export function parsePilot(raw: string, script: string, seconds: 60 | 90 | 120) {
+export function parsePilot(raw: string, script: string, seconds: 60 | 90 | 120, requireChecks = false) {
   const info = pilotSchema.parse({ ...findings.parse(JSON.parse(raw)), seconds })
   const rows = measure(script, seconds)
+  if (
+    (requireChecks || info.checks) &&
+    (info.checks?.length !== rows.length || info.checks.some((r, i) => r.episode !== i + 1))
+  )
+    throw Error("爽点与钩子需要逐集核对")
   const limit = Math.min(10, rows.length)
   const used = new Set<number>()
   for (const c of info.clips) {
@@ -101,5 +116,26 @@ export function pilotText(script: string, info: Pilot) {
     ...rows.map(
       (r) => r.lines[0] + "　" + r.scenes + "场　口播" + r.spoken + "字　△" + r.cues + "行　" + r.risks,
     ),
+    ...(info.checks
+      ? [
+          "05　逐集爽点与追看钩子",
+          "两项独立评级，末集评收束和余味。评级为文本判断。",
+          ...info.checks.map(
+            (c) =>
+              "第" +
+              c.episode +
+              "集 · 爽点" +
+              c.reward +
+              " / 钩子" +
+              c.hook +
+              "\n" +
+              c.result +
+              "\n集尾　" +
+              c.cut +
+              "\n" +
+              c.bridge,
+          ),
+        ]
+      : []),
   ].join("\n\n")
 }

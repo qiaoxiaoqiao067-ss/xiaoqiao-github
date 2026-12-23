@@ -48,13 +48,30 @@ function PilotPanel({ script, info, saveReport }: { script: string; info: Pilot;
   return (
     <details className="ds-pilot">
       <summary>
-        V2 短测报告 · {info.clips.length} 条投流素材 · {info.costs.length} 项制作建议
+        {info.checks ? "V2.1" : "V2"} 短测报告 · {info.clips.length} 条投流素材 · {info.costs.length}{" "}
+        项制作建议
       </summary>
       <div>
         <strong>开场与前三集</strong>
         <p>{info.opening}</p>
         <p>{info.payoff}</p>
       </div>
+      {info.checks && (
+        <details>
+          <summary>逐集爽点与钩子 · {info.checks.length} 集</summary>
+          <small>两项独立评级，末集评收束和余味。评级为文本判断。</small>
+          {info.checks.map((c) => (
+            <div key={c.episode}>
+              <strong>
+                第{c.episode}集 · 爽点{c.reward} / 钩子{c.hook}
+              </strong>
+              <p>{c.result}</p>
+              <p>集尾　{c.cut}</p>
+              <small>{c.bridge}</small>
+            </div>
+          ))}
+        </details>
+      )}
       <details>
         <summary>查看剪辑起止与卖点</summary>
         {info.clips.map((c) => {
@@ -953,12 +970,15 @@ function Editor({
                       {local && (
                         <div className="ds-local">
                           <div className="ds-row">
-                            <h3>融合版 V2 · 跑量短测</h3>
+                            <h3>融合版 V2.1 · 跑量短测</h3>
                             <span className="ds-small">
                               {online === null ? "检测服务中" : online ? "Mac 在线" : "Mac 离线"}
                             </span>
                           </div>
-                          <p>提炼卖点 → 分集创作 → 精修审校 → 检查节奏、投流素材和制作成本</p>
+                          <p>分集创作 → 保留自然对白 → 分别审查爽点、钩子和下集承接</p>
+                          <p className="ds-small">
+                            如需固定台词，在出稿要求中另起一行写「【保留原句】角色名：完整台词」。每句一行，保留原标点。
+                          </p>
                           <div className="ds-fields">
                             <label>
                               集数（1–30）

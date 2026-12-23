@@ -58,3 +58,42 @@ test("single-episode projects and pre-V2 projects still work", () => {
   assert.equal("pilot" in summary({ ...project, pilot }), false)
   assert.equal(projectSchema.parse({ ...project, pilot }).pilot?.clips.length, 1)
 })
+
+import { missingQuote } from "../scripts/drama-fusion"
+test("V2.1 protects complete spoken lines and punctuation without imposing a word limit", () => {
+  const line = "小齐：你看，我把那封信给你带来了。"
+  const brief = "保持原意\n【保留原句】" + line + "\n【保留原句】爸爸：等一下。"
+  const check = (s: string) => missingQuote("△下雨。\n" + s + "\n爸爸：等一下。", brief)
+  assert.equal(check(line), "")
+  for (const s of [
+    line.replace("你看，", ""),
+    line.replace("，", "。\n小齐："),
+    line.replace("小齐", "阿九"),
+    line + "好。",
+  ])
+    assert.ok(check(s))
+  assert.equal(missingQuote(script, "自然口语"), "")
+})
+test("V2.1 reports independent payoff and cliffhanger with every transition in order", () => {
+  const checks = Array.from({ length: 20 }, (_, i) => ({
+    episode: i + 1,
+    reward: "强",
+    result: "旧信归还",
+    hook: "弱",
+    cut: "两人握手",
+    bridge: "下集开场才看信",
+  }))
+  const parse = (a: unknown) => parsePilot(JSON.stringify({ ...report, checks: a }), script, 90, true)
+  for (const invalid of [
+    undefined,
+    checks.slice(1),
+    checks.slice().reverse(),
+    [checks[0], ...checks.slice(0, -1)],
+    [{ ...checks[0], reward: "" }, ...checks.slice(1)],
+  ])
+    assert.throws(() => parse(invalid))
+  const text = pilotText(script, parse(checks))
+  assert.match(text, /第20集 · 爽点强 \/ 钩子弱/)
+  assert.match(text, /下集开场才看信/)
+  assert.doesNotMatch(pilotText(script, parsePilot(JSON.stringify(report), script, 90)), /05　逐集/)
+})

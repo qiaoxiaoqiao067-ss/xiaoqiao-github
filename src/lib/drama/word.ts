@@ -59,7 +59,7 @@ export async function makeWord(title: string, text: string, novel = false, repor
     .filter(Boolean)
     .map((l) => {
       if (report)
-        return paragraph(l, /^0[1-4]　/.test(l) ? 28 : 23, /^0[1-4]　/.test(l) || /^第\d+集 · /.test(l))
+        return paragraph(l, /^0[1-5]　/.test(l) ? 28 : 23, /^0[1-5]　/.test(l) || /^第\d+集 · /.test(l))
       if (novel) return paragraph(l, 24, /^第.{1,9}[章节卷]/.test(l))
       if (episode.test(l)) return paragraph(l, 32, true, true, epCount++ > 0)
       if (scene.test(l)) return paragraph(l, 28, true)
