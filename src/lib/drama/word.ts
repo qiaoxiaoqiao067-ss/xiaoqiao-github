@@ -10,7 +10,7 @@ function escapeText(text: string) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
 }
-export async function makeWord(title: string, text: string, novel = false, report = false) {
+export async function makeWord(title: string, text: string, novel = false, report = false, fine = false) {
   const { default: JSZip } = await import("jszip")
   const zip = new JSZip()
   zip.file(
@@ -18,7 +18,11 @@ export async function makeWord(title: string, text: string, novel = false, repor
     xml +
       '<Types xmlns="' +
       ns +
-      'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+      'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+      (fine
+        ? '<Override PartName="/word/footer.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>'
+        : "") +
+      "</Types>",
   )
   zip.file(
     "_rels/.rels",
@@ -52,12 +56,33 @@ export async function makeWord(title: string, text: string, novel = false, repor
       "</w:t></w:r></w:p>"
     )
   }
+  if (fine) {
+    zip.file(
+      "word/footer.xml",
+      xml +
+        '<w:ftr xmlns:w="' +
+        word +
+        '"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:fldSimple w:instr="PAGE"/></w:p></w:ftr>',
+    )
+    zip.file(
+      "word/_rels/document.xml.rels",
+      xml +
+        '<Relationships xmlns="' +
+        ns +
+        'package/2006/relationships"><Relationship Id="footer" Type="' +
+        ns +
+        'officeDocument/2006/relationships/footer" Target="footer.xml"/></Relationships>',
+    )
+  }
   let epCount = 0
   const paragraphs = text
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean)
     .map((l) => {
+      if (fine && ["分集索引", "人物表", "校注"].includes(l))
+        return paragraph(l, 30, true, false, l === "校注")
+      if (fine && l.startsWith("第 ")) return paragraph(l, 23)
       if (report)
         return paragraph(l, /^0[1-5]　/.test(l) ? 28 : 23, /^0[1-5]　/.test(l) || /^第\d+集 · /.test(l))
       if (novel) return paragraph(l, 24, /^第.{1,9}[章节卷]/.test(l))
@@ -73,12 +98,18 @@ export async function makeWord(title: string, text: string, novel = false, repor
       '"><w:body>' +
       paragraph(title, 38, true, true) +
       paragraphs.join("") +
-      '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1360" w:right="1360" w:bottom="1360" w:left="1360" w:header="680" w:footer="680" w:gutter="0"/></w:sectPr></w:body></w:document>',
+      "<w:sectPr>" +
+      (fine
+        ? '<w:footerReference xmlns:r="' +
+          ns +
+          'officeDocument/2006/relationships" w:type="default" r:id="footer"/>'
+        : "") +
+      '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1360" w:right="1360" w:bottom="1360" w:left="1360" w:header="680" w:footer="680" w:gutter="0"/></w:sectPr></w:body></w:document>',
   )
   return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" })
 }
-export async function download(title: string, text: string, novel = false, report = false) {
-  const buffer = await makeWord(report ? title + " · 短测报告" : title, text, novel, report)
+export async function download(title: string, text: string, novel = false, report = false, fine = false) {
+  const buffer = await makeWord(report ? title + " · 短测报告" : title, text, novel, report, fine)
   const url = URL.createObjectURL(
     new Blob([new Uint8Array(buffer)], {
       type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",

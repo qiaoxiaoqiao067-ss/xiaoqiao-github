@@ -1,3 +1,5 @@
+import { transcribeLocally } from "./browser-asr"
+import { EpisodeDraft, maxBytes, stamp, type Observations } from "./teardown"
 import { mergeReading } from "./model"
 
 export async function request<T>(data?: object, query = "", signal?: AbortSignal): Promise<T> {
@@ -110,6 +112,7 @@ export async function scan(
   tick: Tick,
   signal: AbortSignal,
   subtitle?: File,
+  fine?: { draft: EpisodeDraft; previous: string; duration: number },
 ) {
   const url = URL.createObjectURL(file),
     video = document.createElement("video")
@@ -171,7 +174,120 @@ export async function scan(
       if (!output) throw Error("没有识别到小说正文，请检查录屏清晰度。")
       return output
     }
-    if (file.size > 360 * 1024 * 1024 || d > 1200) throw Error("请按单集上传，每集不超过 20 分钟、360 MB。")
+    if (file.size > maxBytes || d > 1200) throw Error("请按单集上传，每集不超过 20 分钟、360 MB。")
+    if (fine) {
+      fine.duration = d
+      const { draft } = fine
+      tick("读取第一段画面与原声")
+      let audio: AudioBuffer | null = null
+      try {
+        audio = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await file.arrayBuffer())
+      } catch {
+        /* Preserve a readable picture-only source and record the missing audio evidence. */
+      }
+      if (!audio || audio.duration + 0.3 < d)
+        draft.notes.add("音轨缺失、较短或浏览器无法完整解码。无可核原声的区间按画面及字幕整理。")
+      const sheet = async (times: number[], crop: boolean, base = 0) => {
+        const cx = crop ? 360 : Math.min(480, Math.round((420 * w) / h)),
+          cy = crop ? 150 : Math.round((cx * h) / w)
+        const ctx = canvas(cx * 2, (cy + 22) * Math.ceil(times.length / 2))
+        for (const [i, t] of times.entries()) {
+          await seek(t)
+          const x = (i % 2) * cx,
+            y = Math.floor(i / 2) * (cy + 22)
+          ctx.fillStyle = "#fff"
+          ctx.font = "16px sans-serif"
+          ctx.fillText((t - base).toFixed(2) + "s", x + 4, y + 17)
+          const top = crop ? h * 0.54 : 0
+          ctx.drawImage(video, 0, top, w, h - top, x, y + 22, cx, cy)
+        }
+        return ctx.canvas.toDataURL("image/jpeg", 0.72)
+      }
+      let cloudAudio = true
+      let localLines: Line[] | undefined
+      for (let start = 0; start < d; start += 8) {
+        const end = Math.min(start + 8, d),
+          duration = end - start,
+          label = stamp(start) + "–" + stamp(end)
+        let sound = cloudAudio && audio && end <= audio.duration + 0.05 ? wav(audio, start, end) : undefined
+        tick("核对原声与字幕 · " + label)
+        const times = Array.from({ length: Math.ceil(duration * 4) }, (_, i) => start + i / 4)
+        const crops: string[] = []
+        for (let i = 0; i < times.length; i += 8) crops.push(await sheet(times.slice(i, i + 8), true, start))
+        const first = await request<{ lines: Line[]; visualOnly?: boolean }>(
+          {
+            job: "transcribe",
+            images: crops,
+            audio: sound,
+            duration,
+          },
+          "",
+          signal,
+        )
+        if (first.visualOnly && sound && audio) {
+          sound = undefined
+          cloudAudio = false
+          tick("云端音频不可用，正在浏览器内转写原声音轨…")
+          try {
+            localLines = await transcribeLocally(audio, signal)
+          } catch {
+            signal.throwIfAborted()
+            draft.notes.add("浏览器本地转写未完成，本集原声需人工核对。")
+          }
+        }
+        const spoken = localLines?.filter((l) => l.start < end && l.end > start)
+        const transcriptEvidence =
+          JSON.stringify(first.lines) +
+          (spoken
+            ? "。本机识别原声（本集绝对秒，可能含同音字和误识别，结合字幕核对；跨窗延续的话只在首次出现处记录）：" +
+              JSON.stringify(spoken)
+            : "")
+        // Keep continuous silent-action coverage and revisit each utterance before, during and after it.
+        const visualTimes = times.filter((_, i) => i % 2 === 0)
+        visualTimes.push(Math.max(start, end - 0.04))
+        const speechTimes = [
+          ...first.lines,
+          ...(spoken || []).map((l) => ({ start: l.start - start, end: l.end - start })),
+        ]
+        for (const l of speechTimes)
+          for (const rel of [l.start - 0.12, (l.start + l.end) / 2, l.end + 0.12])
+            visualTimes.push(Math.max(start, Math.min(end - 0.025, start + rel)))
+        const ordered = [...new Set(visualTimes.map((t) => Math.round(t * 100) / 100))].sort((a, b) => a - b)
+        const stills: string[] = []
+        for (let i = 0; i < ordered.length; i += 6) stills.push(await sheet(ordered.slice(i, i + 6), false))
+        tick("复看动作、反应与发声方式 · " + label)
+        const input = {
+          job: "restore",
+          duration,
+          audio: sound,
+          images: stills,
+          context:
+            fine.previous.slice(-2500) +
+            "\n" +
+            [...draft.cast].join("；").slice(-3500) +
+            "\n" +
+            draft.script().slice(-2200),
+          evidence:
+            "本集 " +
+            label +
+            "，原声" +
+            (sound ? "可核" : "待核") +
+            "。逐句起止为本窗相对秒数：" +
+            transcriptEvidence,
+        }
+        if (JSON.stringify(input).length > 3850000) throw Error("本段画面数据过大，请上传压缩后的视频。")
+        const second = await request<{ report: Observations; visualOnly?: boolean }>(input, "", signal)
+        draft.add(second.report, start, end)
+        if (!sound || second.visualOnly)
+          draft.notes.add(
+            label +
+              (spoken
+                ? " 已在本机检查音轨并自动转写，声源、音效及疑句待复听。"
+                : " 原声待核，本段仅据画面与字幕整理。"),
+          )
+      }
+      return draft.script()
+    }
     tick("读取音轨并建立人物表")
     const subs = subtitle ? parseSubs(await subtitle.text()) : null
     if (subs?.some((l) => l.start >= d || l.end > d + 1))

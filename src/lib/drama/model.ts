@@ -1,3 +1,4 @@
+import { episodesSchema } from "./teardown"
 import { pilotSchema } from "./pilot"
 import { z } from "zod"
 export const stages = ["选题储备", "已立项", "素材校对", "剧本审校", "已定稿"]
@@ -14,13 +15,16 @@ export const projectSchema = z.object({
   file: z.string().max(1200),
   brief: z.string().max(2000),
   pilot: pilotSchema.optional(),
+  teardown: episodesSchema.optional(),
   script: z.string().max(150000),
   final: z.boolean(),
   archived: z.boolean(),
   updated: z.string().max(50),
 })
 export type Project = z.infer<typeof projectSchema>
-export type Summary = Omit<Project, "source" | "script" | "brief" | "file" | "pilot"> & { step: number }
+export type Summary = Omit<Project, "source" | "script" | "brief" | "file" | "pilot" | "teardown"> & {
+  step: number
+}
 export function blank(): Project {
   return {
     id: crypto.randomUUID(),
@@ -54,7 +58,7 @@ export function summary(p: Project): Summary {
     updated,
     final,
     archived,
-    step: final ? 4 : p.script.trim() ? 3 : p.source.trim() ? 2 : channel ? 1 : 0,
+    step: final ? 4 : p.teardown?.length ? 3 : p.script.trim() ? 3 : p.source.trim() ? 2 : channel ? 1 : 0,
   }
 }
 export const episode = /^第\s*[\d零〇一二三四五六七八九十百两]+\s*集/

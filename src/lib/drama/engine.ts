@@ -1,10 +1,24 @@
 import { z } from "zod"
+import { observations, checkpoint } from "./teardown"
+import { teamInstructions } from "./teardown-instructions"
 import { template } from "./model"
 const picture = z
   .string()
   .max(640000)
   .regex(/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/)
 export const aiInput = z.discriminatedUnion("job", [
+  z.object({
+    job: z.literal("restore"),
+    images: z.array(picture).min(1).max(24),
+    audio: z
+      .string()
+      .max(1200000)
+      .regex(/^[A-Za-z0-9+/=]+$/)
+      .optional(),
+    duration: z.number().positive().max(20),
+    context: z.string().max(14000),
+    evidence: z.string().max(20000),
+  }),
   z.object({ job: z.literal("ocr"), images: z.array(picture).min(1).max(8) }),
   z.object({
     job: z.literal("transcribe"),
@@ -48,6 +62,22 @@ export const dialogue = z
   .max(45)
 function instruction(q: Input) {
   switch (q.job) {
+    case "restore":
+      return (
+        teamInstructions +
+        "\n你处理一个连续时间窗。画面拼图按行阅读，每格左上角为本集秒数。仅依据本窗素材。" +
+        (q.audio
+          ? "请复听附带原声，比对初稿、字幕和口型。"
+          : "本窗未直接附带音频。若资料含本机语音转写，与画面和字幕交叉核对，标记差异，勿声称复听声源或音效。否则仅据画面字幕整理。") +
+        "片段内换场时间 at 是相对本窗起点的秒数。第一场 at=0，若承接上窗同场则 continues=true。" +
+        "按声画顺序逐行输出，保留每句原话、听者动作、【音效】【特效】【画面文字】。标明不确定处。" +
+        "人物身份依据写 characters，疑点注明本集时间与场景写 notes。空镜的 cast 为空数组。" +
+        '只返回 JSON {"characters":["角色及依据"],"notes":[],"scenes":[{"at":0,"continues":false,"heading":"地点 日/夜 内/外","cast":["角色"],"lines":["△动作","角色：原话"]}]}。' +
+        "\n前文人物与衔接参考（不要重抄）：" +
+        q.context +
+        "\n本窗资料与声音初稿：" +
+        q.evidence
+      )
     case "ocr":
       return "按图片顺序抄录录屏中的小说原文，连续滚屏重复段只抄一次。保留章节标题、原文标点及段落，排除状态栏、进度、广告、按钮和水印。不得续写、改写或总结。模糊处写【待核】，完全看不到正文只返回【无正文】。"
     case "transcribe":
@@ -93,7 +123,9 @@ function instruction(q: Input) {
 export async function generate(
   q: Input,
 ): Promise<
-  { text: string; visualOnly?: boolean } | { lines: z.infer<typeof dialogue>; visualOnly?: boolean }
+  | { report: z.infer<typeof observations>; visualOnly?: boolean }
+  | { text: string; visualOnly?: boolean }
+  | { lines: z.infer<typeof dialogue>; visualOnly?: boolean }
 > {
   const key = process.env.DRAMA_API_KEY || process.env.OPENAI_API_KEY
   const base = (process.env.DRAMA_BASE_URL || process.env.OPENAI_BASE_URL || "").replace(/\/$/, "")
@@ -111,8 +143,9 @@ export async function generate(
     body: JSON.stringify({
       model,
       temperature: q.job === "write" && q.channel === "novel" ? 0.5 : 0.1,
-      max_tokens: q.job === "write" ? 16000 : 6000,
-      ...(q.job === "transcribe" ? { response_format: { type: "json_object" } } : {}),
+      max_tokens:
+        q.job === "write" ? 16000 : q.job === "restore" ? 3200 : q.job === "transcribe" ? 2000 : 6000,
+      ...(q.job === "transcribe" || q.job === "restore" ? { response_format: { type: "json_object" } } : {}),
       messages: [
         {
           role: "system",
@@ -134,6 +167,13 @@ export async function generate(
   if (choice?.finish_reason === "length") throw new Error("输出超过模型限制，请缩小集数或分段处理。")
   const text = choice?.message?.content?.trim()
   if (!text || typeof text !== "string") throw new Error("AI 没有返回正文，请检查素材后重试。")
+  if (q.job === "restore") {
+    try {
+      return { report: checkpoint(observations.parse(JSON.parse(text)), q.duration) }
+    } catch {
+      throw new Error("逐场结果格式或时间码异常，请重试本集。")
+    }
+  }
   if (q.job === "transcribe") {
     try {
       const lines = dialogue.parse(JSON.parse(text).lines)

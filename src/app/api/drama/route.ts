@@ -59,7 +59,7 @@ async function handle(req: Request) {
       return ok(await generate(q))
     } catch (e) {
       return fail(
-        e instanceof Error && /^(AI |逐句|输出超过)/.test(e.message)
+        e instanceof Error && /^(AI |逐句|逐场|输出超过)/.test(e.message)
           ? e.message
           : "识别超时或服务不可用，请稍后重试。",
         502,

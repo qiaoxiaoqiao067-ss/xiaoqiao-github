@@ -1,5 +1,6 @@
 "use client"
 
+import FineTeardown from "./fine-teardown"
 import NovelLocal from "./novel-local"
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
@@ -179,7 +180,18 @@ export default function Studio() {
         </div>
       </header>
       <main className="ds-wrap">
-        {selected ? (
+        {selected?.teardown ? (
+          <FineTeardown
+            key={selected.id}
+            initial={selected}
+            edit={edit}
+            close={() => {
+              setSelected(null)
+              void load()
+            }}
+            onSaved={(p) => setItems((old) => [summary(p), ...old.filter((i) => i.id !== p.id)])}
+          />
+        ) : selected ? (
           <Editor
             initial={selected}
             localOwner={localOwner}
@@ -199,10 +211,22 @@ export default function Studio() {
                 <p>人工确定选题，按素材来源生成分场剧本。</p>
               </div>
               {edit && (
-                <button className="ds-primary" disabled={!!status} onClick={() => setSelected(blank())}>
-                  <Plus />
-                  录入选题
-                </button>
+                <div className="ds-buttons">
+                  <button
+                    className="ds-primary"
+                    disabled={!!status}
+                    onClick={() =>
+                      setSelected({ ...blank(), channel: "video", intel: "团队精细拉片版 1.0", teardown: [] })
+                    }
+                  >
+                    <Film />
+                    精细扒剧
+                  </button>
+                  <button disabled={!!status} onClick={() => setSelected(blank())}>
+                    <Plus />
+                    录入选题
+                  </button>
+                </div>
               )}
             </div>
             <section aria-label="按开发阶段筛选" className="ds-flow">
