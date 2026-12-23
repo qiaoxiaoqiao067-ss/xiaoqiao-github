@@ -83,7 +83,7 @@ test("Qiao loads all references, isolates revisions and rejects incomplete or mi
       join(root, "SKILL.md"),
       '---\nname: qiao-novel-to-script\nmetadata:\n  version: "' + v + '"\n---\n流程',
     )
-  await manifest("2.1.1")
+  await manifest("2.1.2")
   await assert.rejects(loadQiaoSkill(home))
   for (const key of ["writing", "review", "delivery", "fine-edit"])
     await writeFile(join(root, "references", key + ".md"), key + "-rule")
@@ -94,7 +94,7 @@ test("Qiao loads all references, isolates revisions and rejects incomplete or mi
   )
   await writeFile(join(root, "references", "review.md"), "new")
   assert.notEqual((await loadQiaoSkill(home)).cacheKey, loaded.cacheKey)
-  await manifest("2.1.0")
+  await manifest("2.1.1")
   await assert.rejects(loadQiaoSkill(home))
 })
 test("fusion rejects missing, repeated or out-of-order hook reviews", () => {

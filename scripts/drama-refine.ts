@@ -1,7 +1,8 @@
 import { z } from "zod"
 import { checkEpisodes } from "../src/lib/drama/local"
 import { measure } from "../src/lib/drama/pilot"
-import { missingQuote } from "./drama-fusion"
+import type { RhythmRow } from "../src/lib/drama/pilot"
+import { missingQuote, dialogueIssue } from "./drama-fusion"
 
 const n = z.number().int().positive()
 const patch = z.object({
@@ -61,32 +62,16 @@ export function applyGroups(base: string, brief: string, count: number, groups: 
   const out = lines.join("\n")
   const issue = checkEpisodes(out, 1, count) || missingQuote(out, brief)
   if (issue || out.length > 150000) throw new EditIssue(issue || "篇幅超限")
-  const protectedLines = [...brief.matchAll(/^\s*【保留原句】([^\r\n]+)/gm)]
-    .map((m) => m[1].trim())
-    .filter(Boolean)
-  function anchors(s: string) {
-    return s
-      .split(/(?=^第\s*\d+\s*集)/m)
-      .map((ep) =>
-        ep
-          .split("\n")
-          .filter(
-            (l) =>
-              protectedLines.includes(l.trim()) ||
-              protectedLines.includes(l.trim().replace(/^[^：:]+[：:]/, "")),
-          ),
-      )
-  }
-  if (JSON.stringify(anchors(base)) !== JSON.stringify(anchors(out)))
-    throw new EditIssue("锁定台词的原集、原句或顺序被改变")
+  const voice = dialogueIssue(base, out, brief)
+  if (voice) throw new EditIssue(voice)
   return out
 }
 type Ask = (task: string, data: object) => Promise<string>
 type Cache = (key: string, work: () => Promise<string>) => Promise<string>
 const editTask =
-  '执行定稿前精修。先通读已审校的底稿，只改影响观众的具体问题。核对开头三集反击与证据、中段手续是否挤掉本集小胜、人物见证后有没有行动、每个切点能否被下集第一场接住、最后是否只剩到站字幕。能前移的胜利要连同相邻集一起调整，勿漏人、重复或提前揭晓。用原文支持的动作回扣关系和未竟目标。用替换代替扩写。按90秒850字符同比折算参考上限，底稿每集给了实际字符数，接近上限的先删冗余再补戏，优先解决已有偏长和中段兑现拖延。保留自然对白、已成立的戏和保护行。每一组必须能独立撤销，相互依赖的修改归同一组。只输出 JSON {"groups":[{"reason":"具体缺口和改法","edits":[{"episode":1,"start":4,"end":5,"anchor":"原起始行前几个字","after":"替换后的完整行，多行用换行符"}]}]}。每集独立编号，start和end是底稿非空行号，含两端。anchor逐字复制原起始行开头约8个字，不含编号，短行取全行。after不带行号，整段删除用空字符串，插入则连同原行替换。不得重叠。所有集均无改进可用空数组。'
+  '执行定稿前精修。先按逐集复核中的风险查实，正文行号为准。前移实胜时整组修正受影响的连续集次，保留变招和后果。删集名泄底、末尾报幕和重复过场。口播超提醒时优先删可整段移除的重复信息，保留必要的自然问答、称谓和沉默，不能为省时拆改原本自然的台词。先通读已审校的底稿，只改影响观众的具体问题。核对开头三集反击与证据、中段手续是否挤掉本集小胜、人物见证后有没有行动、每个切点能否被下集第一场接住、最后是否只剩到站字幕。能前移的胜利要连同相邻集一起调整，勿漏人、重复或提前揭晓。用原文支持的动作回扣关系和未竟目标。用替换代替扩写。按90秒850字符同比折算参考上限，底稿每集给了实际字符数，接近上限的先删冗余再补戏，优先解决已有偏长和中段兑现拖延。保留自然对白、已成立的戏和保护行。每一组必须能独立撤销，相互依赖的修改归同一组。只输出 JSON {"groups":[{"reason":"具体缺口和改法","edits":[{"episode":1,"start":4,"end":5,"anchor":"原起始行前几个字","after":"替换后的完整行，多行用换行符"}]}]}。每集独立编号，start和end是底稿非空行号，含两端。anchor逐字复制原起始行开头约8个字，不含编号，短行取全行。after不带行号，整段删除用空字符串，插入则连同原行替换。不得重叠。所有集均无改进可用空数组。'
 const judgeTask =
-  '独立复审定稿前精修。先读候选稿，再与底稿、原著和出稿要求核对。按组从1顺序逐项决策。判断回报时机、结尾追问和下集实际回应、对白语气和连续性，末集看收束。改善明确才keep为true，纯换词、压碎台词、泄底、越界、制造矛盾、移除有效回扣的整组退回。检查只合并保留组后的完整故事，核查改动集及相邻集的时间、人物、场头、事件、数量、道具，确认原文边界和业务合规。只输出 JSON {"decisions":[{"group":1,"keep":true,"why":"具体依据"}],"continuous":true}。没有提案时决策为空。合并后仍有硬伤则continuous为false。'
+  '独立复审定稿前精修。先读候选稿，再与底稿、原著和出稿要求核对。按组从1顺序逐项决策。对照逐集复核，退回将原本可兑现的结果拖到下集、加长重复解释、让集名泄底或用报幕取代未决动作的修改。不要仅因口播超提醒否定必要台词。判断回报时机、结尾追问和下集实际回应、对白语气和连续性，末集看收束。改善明确才keep为true，纯换词、压碎台词、泄底、越界、制造矛盾、移除有效回扣的整组退回。检查只合并保留组后的完整故事，核查改动集及相邻集的时间、人物、场头、事件、数量、道具，确认原文边界和业务合规。只输出 JSON {"decisions":[{"group":1,"keep":true,"why":"具体依据"}],"continuous":true}。没有提案时决策为空。合并后仍有硬伤则continuous为false。'
 export async function refine(
   base: string,
   brief: string,
@@ -96,6 +81,7 @@ export async function refine(
   ask: Ask,
   get: Cache,
   progress: (label: string, done: number) => Promise<void>,
+  screening?: RhythmRow[],
 ) {
   const rows = measure(base, seconds)
   const numbered = rows.map((r) => ({
@@ -113,6 +99,7 @@ export async function refine(
     await progress("改前改后对读 · 退回削弱原稿的修改", count)
     const choice = await get(key, () =>
       ask(judgeTask, {
+        逐集复核: screening,
         候选稿: candidate,
         底稿: before,
         原著: text,
@@ -120,6 +107,7 @@ export async function refine(
         节奏: measure(candidate, seconds).map((r, i) => ({
           集: r.episode,
           原字符: previous[i].size,
+          原口播: previous[i].spoken,
           改后字符: r.size,
           改后口播: r.spoken,
           试读风险: r.risks,
@@ -141,7 +129,7 @@ export async function refine(
   for (let round = 1; round <= 2; round++) {
     await progress("定稿精修 · 提前兑现、强化反击与跨集承接", count)
     const raw = await get("fine-" + round, () =>
-      ask(editTask, { 底稿: numbered, 原著: text, 上轮校验: feedback }),
+      ask(editTask, { 逐集复核: screening, 底稿: numbered, 原著: text, 上轮校验: feedback }),
     )
     try {
       const { groups } = proposal.parse(JSON.parse(raw))

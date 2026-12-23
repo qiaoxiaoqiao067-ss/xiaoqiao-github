@@ -28,8 +28,17 @@ const findings = z.object({
     .min(1)
     .max(6),
 })
-export const novelSkill = { id: "qiao-novel-to-script", version: "2.1.1" } as const
+export const novelSkill = { id: "qiao-novel-to-script", version: "2.1.2" } as const
+export const rhythmRow = z.object({
+  episode: index,
+  payoff: z.number().int().nonnegative(),
+  reply: z.number().int().nonnegative(),
+  issues: z.array(z.enum(["兑现", "时长", "钩子", "集名", "对白"])).max(5),
+  note: note,
+})
+export type RhythmRow = z.infer<typeof rhythmRow>
 export const pilotSchema = findings.extend({
+  rhythm: z.array(rhythmRow).min(1).max(30).optional(),
   refinement: z
     .object({
       changed: z.array(index).max(30),
@@ -48,8 +57,26 @@ export const pilotSchema = findings.extend({
 })
 export type Pilot = z.infer<typeof pilotSchema>
 
+export function speechBudget(seconds: number) {
+  return Math.round((230 * seconds) / 90)
+}
+export function rhythmNote(info: Pilot) {
+  return info.rhythm
+    ? "口播超过约" + speechBudget(info.seconds) + "字提醒试读。优先删重复解释和过场，保留自然台词。"
+    : "按每秒 3 个口播字筛查。"
+}
+export function rhythmSummary(row: RhythmRow, last: boolean) {
+  return [
+    row.payoff ? "兑现第" + row.payoff + "行" : "未见明确兑现",
+    last ? "末集仅评收束" : row.reply ? "下集第" + row.reply + "行回应" : "下集首场未回应",
+    row.issues.length ? "建议复核" + row.issues.join("、") : "",
+    row.note,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+}
 // Positions refer to nonempty, trimmed lines, including headings and cast lists.
-export function measure(script: string, seconds: number) {
+export function measure(script: string, seconds: number, budget = speechBudget(seconds)) {
   return script
     .trim()
     .split(/(?=^第\s*\d+\s*集)/m)
@@ -67,7 +94,7 @@ export function measure(script: string, seconds: number) {
       const size = lines.join("").length
       const scenes = lines.filter((l) => /^第\s*\d+\s*场/.test(l)).length
       const risks = [
-        spoken > seconds * 3 && "对白偏长",
+        spoken > budget && "对白偏长",
         size > Math.round((850 * seconds) / 90) && "篇幅偏长",
         cues > Math.ceil(seconds / 4) && "动作或提示密集",
         spoken < seconds / 2 && cues > seconds / 5 && "主要靠画面推进",
@@ -104,8 +131,12 @@ export function parsePilot(raw: string, script: string, seconds: 60 | 90 | 120, 
     throw Error("缺少素材或成本集号有误")
   return info
 }
+export function reportRows(script: string, info: Pilot) {
+  // Historical reports retain the screening threshold used when they were issued.
+  return measure(script, info.seconds, info.rhythm ? speechBudget(info.seconds) : info.seconds * 3)
+}
 export function pilotText(script: string, info: Pilot) {
-  const rows = measure(script, info.seconds)
+  const rows = reportRows(script, info)
   const flags = rows.filter((r) => r.risks)
   const clips = info.clips.map((c) => {
     const lines = rows[c.episode - 1].lines
@@ -138,7 +169,9 @@ export function pilotText(script: string, info: Pilot) {
     "03　制作成本与替代拍法",
     ...info.costs.map((c) => "第" + c.episode + "集　" + c.risk + "\n" + c.saving),
     "04　分集节奏检查 · 目标每集" + info.seconds + "秒",
-    "口播含对白、OS、VO，按每秒3字筛查。△行包括画面、字幕与音效，不能等同镜头数。建议优先试读" +
+    "口播含对白、OS、VO。" +
+      rhythmNote(info) +
+      "△行包括画面、字幕与音效，不能等同镜头数。建议优先试读" +
       (flags.length ? flags.map((r) => "第" + r.episode + "集").join("、") : "前三集") +
       "。未实测时长、投流或成本。",
     ...rows.map(
@@ -147,7 +180,8 @@ export function pilotText(script: string, info: Pilot) {
     ...(info.checks
       ? [
           "05　逐集爽点与追看钩子",
-          "两项独立评级，末集评收束和余味，尚无下集验证。评级为文本判断。",
+          "两项独立评级，末集评收束和余味，尚无下集验证。评级为文本判断。" +
+            (info.rhythm ? "行号从每集集名起算，含场头与人物，跳过空行。" : ""),
           ...info.checks.map(
             (c) =>
               "第" +
@@ -161,7 +195,10 @@ export function pilotText(script: string, info: Pilot) {
               "\n集尾　" +
               c.cut +
               "\n" +
-              c.bridge,
+              c.bridge +
+              (info.rhythm?.[c.episode - 1]
+                ? "\n复核　" + rhythmSummary(info.rhythm[c.episode - 1], c.episode === rows.length)
+                : ""),
           ),
         ]
       : []),

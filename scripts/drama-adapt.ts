@@ -1,6 +1,7 @@
 import { refine, EditIssue } from "./drama-refine"
-import { measure, parsePilot, novelSkill } from "../src/lib/drama/pilot"
-import { missingQuote, loadQiaoSkill, validateHooks } from "./drama-fusion"
+import { ScreeningError, screenRhythm } from "./drama-rhythm"
+import { speechBudget, measure, parsePilot, novelSkill } from "../src/lib/drama/pilot"
+import { dialogueIssue, missingQuote, loadQiaoSkill, validateHooks } from "./drama-fusion"
 import { spawn } from "node:child_process"
 import { join } from "node:path"
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises"
@@ -125,6 +126,7 @@ export function applyEdits(script: string, changes: z.infer<typeof edits>["chang
   // Use the shared stage validator’s existing time vocabulary.
   return result
     .replace(/^(第\s*\d+\s*场[^\n]+?\s)暮(\s[内外]\s*$)/gm, "$1黄昏$2")
+    .replace(/^(第[ \t]*\d+[ \t]*场[^\n]+[ \t])内[／\/]外([ \t]*)$/gm, "$1内外$2")
     .replace(/^【卡黑】$/gm, "△画面切黑。")
     .replace(/^(?:SFX|音效)[：:]\s*(.+)$/gim, "△【音效】$1")
     .replace(
@@ -143,7 +145,9 @@ export async function adapt(
 ) {
   const skill = await loadQiaoSkill().catch(() => {
     throw new StudioError(
-      "请在 Mac 安装完整的「乔-小说转剧本跑量短测版」2.1.1，检查 SKILL.md 和四份 references 文件。",
+      "请在 Mac 安装完整的「乔-小说转剧本跑量短测版」" +
+        novelSkill.version +
+        "，检查 SKILL.md 和四份 references 文件。",
     )
   })
   const dir = join(base, taskId(j), skill.cacheKey)
@@ -185,13 +189,13 @@ export async function adapt(
       signal,
       join(dir, "empty"),
     )
-  await progress("乔版 V2.1 · 提炼卖点与观众期待", 0)
+  await progress("乔版 V" + novelSkill.version + " · 提炼卖点与观众期待", 0)
   const plan = await get("plan", async () => {
     await progress("前三集反转 · 规划素材和可复用场景", 0)
     return ask(
       "全程按跑量短测版执行。先提炼一句卖点，列明前三集各兑现什么，前十集可独立剪出的五条素材及各自角度（少于五集时每集一条），高成本场面如何合并复用。以正文为准，修正OCR错字。给出简洁的人物欲望、各自说话习惯、关系、关键数值和伏笔表，再按第1至" +
         count +
-        "集逐集用一行规划原文范围、开头如何接上集、冲突升级、主角变招和本集兑现、最后可见画面、留给下集的具体问题。关键集写清证据、反击、反馈与留白。特别检查是否有整集停在准备或报名，把紧接着的第一次实胜尽量留在本集。给对手一个不得不做的决定，让下一集第一场接住。每集不超过130字。完整覆盖选区，末集不续写。",
+        "集逐集用一行规划原文范围、开头如何接上集、冲突升级、主角变招和本集兑现、最后可见画面、留给下集的具体问题。关键集写清证据、反击、反馈与留白。特别检查是否有整集停在准备或报名，标明最早可兑现的集号和结果证据，把紧接着的第一次实胜尽量留在本集。连查前十集，合并手续后腾出动作时间，写明下集第一场的新回应，阶段末集用未竟动作收尾，完结尊重原文。给对手一个不得不做的决定，让下一集第一场接住。每集不超过130字。完整覆盖选区，末集不续写。",
       { text },
     )
   })
@@ -210,7 +214,9 @@ export async function adapt(
       Math.round(seconds * 6.67) +
       "至" +
       Math.round(seconds * 9.44) +
-      "个字符、2至3场。每集原则上12–20条△行，能合并的动作写一行。每场保留人际交锋或有性格的对白。减少纯打斗，一战一变招一反馈。可发声对白含VO和OS尽量不超过每秒3个汉字的预算，动作集更短。集名不要剧透。先推敲本集的实际回报与下一集首个动作再落笔，严格执行创作资料的出稿要求。原著事件和关键数值准确，人物有各自说话方式，少旁白，不复述上集，系统用系统（VO），动作可拍，避免血腥。开场有冲突，结尾有悬念。仅输出纯文本。首行“第" +
+      "个字符、2至3场。每集原则上12–20条△行，能合并的动作写一行。每场保留人际交锋或有性格的对白。减少纯打斗，一战一变招一反馈。可发声对白含VO和OS按约" +
+      speechBudget(seconds) +
+      "字提醒试读，给动作和停顿留出时间，不因时长拆短自然台词，动作集更短。集名不要剧透。先推敲本集的实际回报与下一集首个动作再落笔，严格执行创作资料的出稿要求。原著事件和关键数值准确，人物有各自说话方式，少旁白，不复述上集，系统用系统（VO），动作可拍，避免血腥。开场有冲突，结尾有悬念。仅输出纯文本。首行“第" +
       from +
       "集　短集名”。场号每集从1开始，阿拉伯数字。每场必须列出全部出场或发声角色、有△动作。每次换人另起一行，同一人的连贯表达按正常语气保留。首集关键关系可合用一条短字幕，禁止为配角逐人写身份卡，避免剧透。音效、屏幕字用△【音效】、△【字幕】。禁止章节介绍、Markdown、待核、解说、集尾标签。按以下示例排版，不使用示例故事：\n" +
       template
@@ -261,7 +267,12 @@ export async function adapt(
       )
       try {
         const updated = applyEdits(original, edits.parse(JSON.parse(raw)).changes)
-        if (!checkEpisodes(updated, 1, count) && !missingQuote(updated, p.brief)) return updated
+        if (
+          !checkEpisodes(updated, 1, count) &&
+          !missingQuote(updated, p.brief) &&
+          !dialogueIssue(original, updated, p.brief)
+        )
+          return updated
       } catch {
         /* Retry invalid edits without touching the source. */
       }
@@ -281,18 +292,31 @@ export async function adapt(
       try {
         validateHooks(raw, count)
         const updated = revise(draft, raw)
-        const problem = checkEpisodes(updated, 1, count) || missingQuote(updated, p.brief)
+        const problem =
+          checkEpisodes(updated, 1, count) ||
+          missingQuote(updated, p.brief) ||
+          dialogueIssue(draft, updated, p.brief)
         if (problem) throw new Error(problem)
         return updated
       } catch (e) {
         if (pass === 2)
           throw e instanceof StudioError ? e : new StudioError("校订内容未能与原文匹配，请重新审校。")
         retry =
-          " 上次结果无法应用，请包含全部集的hooks，精简修订，确保before有且仅有一次原文匹配，输出有效JSON。"
+          " 上次结果无法应用，请保留自然台词、断句和锁定原句顺序，包含全部集的hooks，精简修订，确保before有且仅有一次原文匹配，输出有效JSON。"
       }
     }
     throw new Error()
   })
+  const screen = async (script: string, key: string) => {
+    try {
+      return await screenRhythm(script, seconds, plan, key, ask, get)
+    } catch (e) {
+      if (e instanceof ScreeningError) throw new StudioError(e.message)
+      throw e
+    }
+  }
+  await progress("精修前逐集复核 · 爽点时机、时长与集尾承接", count)
+  const screening = await screen(reviewed, "preflight")
   const { script: result, summary: refinement } = await refine(
     reviewed,
     p.brief,
@@ -302,6 +326,7 @@ export async function adapt(
     ask,
     get,
     progress,
+    screening,
   ).catch((e) => {
     if (e instanceof EditIssue) throw new StudioError(e.message)
     throw e
@@ -311,6 +336,8 @@ export async function adapt(
   if (result.length > 150000) throw new StudioError("超出项目字数上限，请减少集数。")
   const issue = checkEpisodes(result, 1, count)
   if (issue) throw new StudioError(issue)
+  await progress("核对合并稿 · 回报证据、自然台词与下集回应", count)
+  const rhythm = result === reviewed ? screening : await screen(result, "postflight")
   await progress("分开评估爽点和钩子 · 核对素材与制作建议", count)
   const rows = measure(result, seconds)
   const limit = Math.min(10, count)
@@ -329,7 +356,7 @@ export async function adapt(
           (pass > 1
             ? "上次行号或格式不符，checks须逐集有序且两项评级仅填强中弱之一，注意按各集编号逐一匹配，首尾选实际对白或△行动，集数必须互不相同。"
             : ""),
-        { numbered },
+        { numbered, 定稿复核: rhythm },
       ),
     )
     try {
@@ -338,6 +365,7 @@ export async function adapt(
         pilot: {
           ...parsePilot(raw, result, seconds, true),
           refinement,
+          rhythm,
           skill: { ...novelSkill, revision: skill.revision },
         },
       }

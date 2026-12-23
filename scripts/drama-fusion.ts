@@ -54,3 +54,52 @@ export function missingQuote(script: string, brief: string) {
   }
   return ""
 }
+
+// Check for a previously intact speech split into adjacent lines by the same character.
+export function dialogueIssue(before: string, after: string, brief: string) {
+  const protectedLines = [...brief.matchAll(/^\s*【保留原句】([^\r\n]+)/gm)]
+    .map((m) => m[1].trim())
+    .filter(Boolean)
+  const anchors = (s: string) =>
+    s.split(/(?=^第\s*\d+\s*集)/m).map((ep) =>
+      ep
+        .split("\n")
+        .map((l) => l.trim())
+        .filter((l) => protectedLines.includes(l) || protectedLines.includes(l.replace(/^[^：:]+[：:]/, ""))),
+    )
+  if (JSON.stringify(anchors(before)) !== JSON.stringify(anchors(after)))
+    return "锁定台词的原集、原句或顺序被改变"
+  const norm = (s: string) => s.replace(/[\p{P}\s]/gu, "")
+  const speech = (line: string) => /^(?!△|人物[：:])([^：:]{1,36})[：:](.+)$/.exec(line.trim())
+  const intact = new Set(
+    before
+      .split("\n")
+      .map(speech)
+      .flatMap((m) => (m ? [m[1] + "：" + norm(m[2])] : [])),
+  )
+  const max = Math.max(0, ...Array.from(intact, (s) => s.length))
+  const lines = after
+    .split("\n")
+    .filter((l) => l.trim())
+    .map(speech)
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i]
+    if (!m) continue
+    let joined = norm(m[2])
+    for (let j = i + 1; j < lines.length && lines[j]?.[1] === m[1]; j++) {
+      joined += norm(lines[j]![2])
+      if (joined.length > max) break
+      if (
+        intact.has(m[1] + "：" + joined) &&
+        !before.includes(
+          lines
+            .slice(i, j + 1)
+            .map((l) => l![0])
+            .join("\n"),
+        )
+      )
+        return "保留自然对白，不能把同一句机械拆成多行"
+    }
+  }
+  return ""
+}

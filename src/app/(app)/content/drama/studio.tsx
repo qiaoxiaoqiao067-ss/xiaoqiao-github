@@ -24,7 +24,15 @@ import {
 } from "lucide-react"
 import { flaws, summary, template, type Project, type Summary } from "@/lib/drama/model"
 import { extractDoc, request, scan } from "@/lib/drama/media"
-import { measure, pilotText, type Pilot } from "@/lib/drama/pilot"
+import {
+  reportRows,
+  rhythmNote,
+  rhythmSummary,
+  novelSkill,
+  speechBudget,
+  pilotText,
+  type Pilot,
+} from "@/lib/drama/pilot"
 import { download } from "@/lib/drama/word"
 import { selectedText, spec, type RunState } from "@/lib/drama/local"
 import "./studio.css"
@@ -40,7 +48,7 @@ function Icon({ type }: { type: Project["channel"] }) {
 }
 
 function PilotPanel({ script, info, saveReport }: { script: string; info: Pilot; saveReport: () => void }) {
-  const rows = measure(script, info.seconds)
+  const rows = reportRows(script, info)
   const flags = rows.filter((r) => r.risks)
   return (
     <details className="ds-pilot">
@@ -64,7 +72,9 @@ function PilotPanel({ script, info, saveReport }: { script: string; info: Pilot;
       {info.checks && (
         <details>
           <summary>逐集爽点与钩子 · {info.checks.length} 集</summary>
-          <small>两项独立评级，末集评收束和余味。评级为文本判断。</small>
+          <small>
+            两项独立评级，末集评收束和余味。评级为文本判断。{info.rhythm && "行号从每集集名起算，跳过空行。"}
+          </small>
           {info.checks.map((c) => (
             <div key={c.episode}>
               <strong>
@@ -73,6 +83,9 @@ function PilotPanel({ script, info, saveReport }: { script: string; info: Pilot;
               <p>{c.result}</p>
               <p>集尾　{c.cut}</p>
               <small>{c.bridge}</small>
+              {info.rhythm?.[c.episode - 1] && (
+                <p>{rhythmSummary(info.rhythm[c.episode - 1], c.episode === rows.length)}</p>
+              )}
             </div>
           ))}
         </details>
@@ -109,7 +122,7 @@ function PilotPanel({ script, info, saveReport }: { script: string; info: Pilot;
             {flags.map((r) => "第" + r.episode + "集（" + r.risks + "）").join("、") ||
               "第1至" + Math.min(3, rows.length) + "集"}
           </p>
-          <small>按每秒 3 个口播字筛查。画面提示含字幕与音效。时长和制作成本以试拍为准。</small>
+          <small>{rhythmNote(info)}画面提示含字幕与音效。时长和制作成本以试拍为准。</small>
         </div>
       </details>
       <button onClick={saveReport}>
@@ -841,7 +854,11 @@ function Editor({ initial, localOwner, edit, onSaved, lock }: SourceProps & { lo
                             {online === null ? "检测服务中" : online ? "Mac 在线" : "Mac 离线"}
                           </span>
                         </div>
-                        <p>默认 V2.1.1 · 逐集审校 → 局部精修 → 改前改后对读，保留自然对白</p>
+                        <p>
+                          默认 V{novelSkill.version} ·
+                          爽点前置、单集时长、集尾承接逐集复核。保留自然对白，口播超过约{" "}
+                          {speechBudget(seconds)} 字提醒试读。
+                        </p>
                         <p className="ds-small">
                           如需固定台词，在出稿要求中另起一行写「【保留原句】角色名：完整台词」。每句一行，保留原标点。
                         </p>
