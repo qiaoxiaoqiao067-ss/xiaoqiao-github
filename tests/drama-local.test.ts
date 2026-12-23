@@ -159,6 +159,7 @@ test("independent review accepts or rolls back both ends and preserves untouched
           { group: 2, keep: false, why: "提前揭晓" },
         ],
       },
+      { groups: [] },
     ]
     const { script, summary } = await refine(
       baseText,
@@ -220,4 +221,43 @@ test("invalid verdicts retry once, never silently accepting an unchecked draft",
   )
   assert.equal(r.script, baseText)
   assert.deepEqual(r.summary.changed, [])
+})
+test("a single correction may only touch rejected episodes, requires a fresh review and cannot overwrite prior edits", async () => {
+  const baseGroups = [
+    { reason: "开门", edits: [door] },
+    { reason: "接话", edits: [meet] },
+  ]
+  for (const mode of ["accept", "reject", "outside", "overlap"]) {
+    const fix = {
+      ...meet,
+      after: "△明月走进屋里。",
+      ...(mode === "outside" ? { episode: 1, start: 5, end: 5, anchor: "明月：" } : {}),
+    }
+    const replies = [
+      { groups: baseGroups },
+      {
+        continuous: true,
+        decisions: [
+          { group: 1, keep: true, why: "好看" },
+          { group: 2, keep: false, why: "不通" },
+        ],
+      },
+      { groups: [{ reason: "修复位置", edits: mode === "overlap" ? [fix, fix] : [fix] }] },
+      { continuous: true, decisions: [{ group: 1, keep: mode === "accept", why: "复核" }] },
+    ]
+    const r = await refine(
+      baseText,
+      "",
+      "原文",
+      2,
+      90,
+      async () => JSON.stringify(replies.shift()),
+      noCache,
+      silent,
+    )
+    assert.equal(r.script.includes(fix.after), mode === "accept")
+    assert.ok(r.script.includes(door.after) && !r.script.includes(meet.after))
+    assert.equal(r.summary.adopted, mode === "accept" ? 2 : 1)
+    assert.equal(replies.length, ["outside", "overlap"].includes(mode) ? 1 : 0)
+  }
 })

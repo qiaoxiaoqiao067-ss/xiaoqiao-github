@@ -106,6 +106,37 @@ export async function refine(
     风险: r.risks,
     正文: r.lines.map((l, i) => i + 1 + " " + l),
   }))
+  async function compare(key: string, groups: Groups, prior: Groups) {
+    const before = applyGroups(base, brief, count, prior)
+    const previous = measure(before, seconds)
+    const candidate = applyGroups(base, brief, count, [...prior, ...groups])
+    await progress("改前改后对读 · 退回削弱原稿的修改", count)
+    const choice = await get(key, () =>
+      ask(judgeTask, {
+        候选稿: candidate,
+        底稿: before,
+        原著: text,
+        各组: groups,
+        节奏: measure(candidate, seconds).map((r, i) => ({
+          集: r.episode,
+          原字符: previous[i].size,
+          改后字符: r.size,
+          改后口播: r.spoken,
+          试读风险: r.risks,
+        })),
+      }),
+    )
+    const { decisions, continuous } = verdict.parse(JSON.parse(choice))
+    if (!continuous || decisions.length !== groups.length || decisions.some((d, i) => d.group !== i + 1))
+      throw new EditIssue("合并后仍有硬伤或缺少逐组决策，请复查相邻集，精简改动")
+    const kept = groups.filter((_, i) => decisions[i].keep)
+
+    const declined = groups.flatMap((g, i) => (decisions[i].keep ? [] : [{ ...g, why: decisions[i].why }]))
+    return { kept, declined, script: applyGroups(base, brief, count, [...prior, ...kept]) }
+  }
+  function isInvalid(e: unknown) {
+    return e instanceof SyntaxError || e instanceof z.ZodError || e instanceof EditIssue
+  }
   let feedback = ""
   for (let round = 1; round <= 2; round++) {
     await progress("定稿精修 · 提前兑现、强化反击与跨集承接", count)
@@ -114,35 +145,47 @@ export async function refine(
     )
     try {
       const { groups } = proposal.parse(JSON.parse(raw))
-      const candidate = applyGroups(base, brief, count, groups)
-      await progress("改前改后对读 · 退回削弱原稿的修改", count)
-      const choice = await get("compare-" + round, () =>
-        ask(judgeTask, {
-          候选稿: candidate,
-          底稿: base,
-          原著: text,
-          各组: groups,
-          节奏: measure(candidate, seconds).map((r, i) => ({
-            集: r.episode,
-            原字符: rows[i].size,
-            改后字符: r.size,
-            改后口播: r.spoken,
-            试读风险: r.risks,
-          })),
-        }),
-      )
-      const { decisions, continuous } = verdict.parse(JSON.parse(choice))
-      if (!continuous || decisions.length !== groups.length || decisions.some((d, i) => d.group !== i + 1))
-        throw new EditIssue("合并后仍有硬伤或缺少逐组决策，请复查相邻集，精简改动")
-      const kept = groups.filter((_, i) => decisions[i].keep)
-      const script = applyGroups(base, brief, count, kept)
+
+      const first = await compare("compare-" + round, groups, [])
+      let { script } = first
+      let adopted = first.kept.length,
+        rejected = first.declined.length
+      // A single correction pass, limited to declined episodes. Keep the verified merge on invalid edits.
+      if (first.declined.length) {
+        const allowed = new Set(first.declined.flatMap((g) => g.edits.map((e) => e.episode)))
+        await progress("退回项复修 · 核对时间、道具和原文依据", count)
+        const retry = await get("repair-" + round, () =>
+          ask(
+            editTask +
+              " 本次只修复退回的具体问题。按原底稿行号给出全新的替换，绝不能复用被否决的错误或改动已通过的段落。保留有价值的动作，修正时间指代、人物知情、道具和前置证据。能删掉重复信息就不要加长。若只是无效换词或无法改善，跳过。不得引入无关改动。",
+            {
+              原著: text,
+              底稿: numbered,
+              退回项: first.declined,
+              已通过: first.kept,
+              允许集号: [...allowed],
+            },
+          ),
+        )
+        try {
+          const fix = proposal.parse(JSON.parse(retry)).groups
+          if (fix.length && fix.every((g) => g.edits.every((e) => allowed.has(e.episode)))) {
+            const last = await compare("recheck-" + round, fix, first.kept)
+            script = last.script
+            adopted += last.kept.length
+            rejected += last.declined.length
+          }
+        } catch (e) {
+          if (!isInvalid(e)) throw e
+        }
+      }
       const final = measure(script, seconds)
       const changed = rows
         .filter((r, i) => r.lines.join("\n") !== final[i].lines.join("\n"))
         .map((r) => r.episode)
-      return { script, summary: { changed, adopted: kept.length, rejected: groups.length - kept.length } }
+      return { script, summary: { changed, adopted, rejected } }
     } catch (e) {
-      if (!(e instanceof SyntaxError || e instanceof z.ZodError || e instanceof EditIssue)) throw e
+      if (!isInvalid(e)) throw e
       feedback = e instanceof EditIssue ? e.message : "仅使用约定的 JSON 格式，检查字段、转义和行号。"
     }
   }
