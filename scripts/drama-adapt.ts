@@ -145,6 +145,11 @@ export function applyEdits(script: string, changes: z.infer<typeof edits>["chang
   return result
     .replace(/^(第\s*\d+\s*场[^\n]+?\s)暮(\s[内外]\s*$)/gm, "$1黄昏$2")
     .replace(/^【卡黑】$/gm, "△画面切黑。")
+    .replace(/^(?:SFX|音效)[：:]\s*(.+)$/gim, "△【音效】$1")
+    .replace(
+      /^(?:屏幕字|字幕)(?:[（(]([^）)\n]+)[）)])?[：:] *(.*)$/gm,
+      (_, label, content) => "△【" + (label || "字幕") + "】" + content,
+    )
 }
 
 export async function adapt(
@@ -227,7 +232,7 @@ export async function adapt(
       Math.round(seconds * 7.5) +
       "个中文字符、2至3场。可发声对白含VO和OS尽量不超过每秒3个汉字的预算，动作集更短。集名不要剧透。先推敲本集的实际回报与下一集首个动作再落笔，严格执行创作资料的出稿要求。原著事件和关键数值准确，人物有各自说话方式，少旁白，不复述上集，系统用系统（VO），动作可拍，避免血腥。开场有冲突，结尾有悬念。仅输出纯文本。首行“第" +
       from +
-      "集　短集名”。场号每集从1开始，阿拉伯数字。每场必须列出全部出场或发声角色、有△动作。每句话单独一行。禁止章节介绍、Markdown、待核、解说、集尾标签。按以下示例排版，不使用示例故事：\n" +
+      "集　短集名”。场号每集从1开始，阿拉伯数字。每场必须列出全部出场或发声角色、有△动作。每句话单独一行。关键身份或关系在首次出场时用短字幕点明，避免剧透。音效、屏幕字用△【音效】、△【字幕】。禁止章节介绍、Markdown、待核、解说、集尾标签。按以下示例排版，不使用示例故事：\n" +
       template
     const data = { plan, 上集结尾: completed.at(-1)?.slice(-1100), text }
     const block = await get("script-" + from, async () => {
@@ -245,7 +250,7 @@ export async function adapt(
     })
     completed.push(block)
   }
-  const original = completed.join("\n\n")
+  const original = applyEdits(completed.join("\n\n"), [])
   await progress("精修对白与动作 · 检查节奏", count)
   const draft = await get("polished", async () => {
     const task =
@@ -269,7 +274,7 @@ export async function adapt(
   await progress("逐集审校 · 回报、悬念与下集承接", count)
   const gates = await instructions(["script-review", "compliance-review", "continuity-record"], [0, 4, 5])
   const reviewTask =
-    '逐集检查情绪递进、反击是否有效、悬念能否在下集开头得到回应、片尾有没有提前泄底；检查出稿要求和关键台词，必要时精确修改。必须填写以下JSON对象的顶层hooks数组，覆盖每集并按顺序排列，每项为{"episode":集号数字,"payoff":"本集兑现的具体事件","cut":"各不相同的最后动作或台词","next":"下一集实际如何承接，末集写选区终点"}。每栏精简到约20字。' +
+    '优先检查首集：若观众无法从画面确定关键人物之间不应保密的亲属或利益关系（例如亲生和收养），务必在首次出场动作后补一行△【人物字幕】点明。检查动作连续（例如合上文件后不能直接读到内页）、角色台词归属，避免把字幕音效列为人物。逐集检查情绪递进、反击是否有效、悬念能否在下集开头得到回应、片尾有没有提前泄底；检查出稿要求和关键台词，必要时精确修改。必须填写以下JSON对象的顶层hooks数组，覆盖每集并按顺序排列，每项为{"episode":集号数字,"payoff":"本集兑现的具体事件","cut":"各不相同的最后动作或台词","next":"下一集实际如何承接，末集写选区终点"}。每栏精简到约20字。' +
     '依据小说正文复核全部集，重点检查是否遗漏情节、跨集跳跃、重复、人物称呼、道具、时序、数值、合规与每场人物行。保留细节和剧情，不将虚构系统和凶兽战斗一概删除。对问题给出可以直接应用的最小替换。只输出合法 JSON 对象 {"business":"PASS","compliance":"PASS","notes":"简明写复审结果与连续性记录","hooks":[{"episode":1,"payoff":"回报","cut":"切点","next":"承接"}],"changes":[{"before":"唯一且逐字存在的原稿片段","after":"改正文"}]}，无问题 changes 为空数组。hooks必须逐集写满，共' +
     count +
     "条。严禁重叠替换。PASS 表示应用这些修改后通过，否则用 FAIL。"

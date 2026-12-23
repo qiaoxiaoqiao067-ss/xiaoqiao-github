@@ -100,3 +100,9 @@ test("polish applies edits to original positions and rejects overlap", () => {
     ]),
   )
 })
+test("screen captions and sound effects stay outside character dialogue", () => {
+  const input = "屏幕字（文件标题）：断亲协议\nSFX：门响了。\n字幕：三天后\n林渊：她说，字幕：三天后。"
+  const expected = "△【文件标题】断亲协议\n△【音效】门响了。\n△【字幕】三天后\n林渊：她说，字幕：三天后。"
+  assert.equal(applyEdits(input, []), expected)
+  assert.equal(applyEdits(expected, []), expected)
+})
