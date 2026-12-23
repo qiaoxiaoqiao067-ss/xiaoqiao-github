@@ -1,3 +1,4 @@
+import { sourceChanged } from "../src/lib/drama/development"
 import { pilotText } from "../src/lib/drama/pilot"
 import { makeWord } from "../src/lib/drama/word"
 import { readFile, mkdir, writeFile } from "node:fs/promises"
@@ -66,7 +67,7 @@ async function main() {
       })
       await check()
       await report("running", "保存审校稿")
-      const out = await saveProject(space, { ...p, script, pilot, final: false })
+      const out = await saveProject(space, sourceChanged({ ...p, script, pilot, final: false }))
       if (!out) {
         const other = await readProject(space, p.id, p.version + 1)
         if (other.script !== script)

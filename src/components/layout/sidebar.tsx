@@ -6,6 +6,7 @@ import { useEffect, useState } from "react"
 import { cn } from "@/lib/utils"
 import {
   LayoutDashboard,
+  PanelsTopLeft,
   BookOpen,
   Lightbulb,
   FileSearch,
@@ -28,6 +29,11 @@ const NAV_ITEMS = [
     title: "首页",
     href: "/",
     icon: LayoutDashboard,
+  },
+  {
+    title: "内容开发",
+    href: "/content/drama",
+    icon: PanelsTopLeft,
   },
   {
     title: "责编审稿",
@@ -107,7 +113,7 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: Side
     window.addEventListener("focus", load)
     return () => { active = false; clearInterval(timer); window.removeEventListener("focus", load) }
   }, [])
-  const visibleNav = allowedModules === null || teamRole === "owner" ? NAV_ITEMS : NAV_ITEMS.filter((item) => (item.href === "/content" && allowedModules.includes("content")) || (item.href === "/projects" && allowedModules.includes("projects")) || (item.href === "/market-data" && allowedModules.includes("market_data")) || (item.href === "/discover" && allowedModules.includes("discover")) || (item.href === "/learning" && allowedModules.includes("learning")))
+  const visibleNav = allowedModules === null || teamRole === "owner" ? NAV_ITEMS : NAV_ITEMS.filter((item) => (item.href.startsWith("/content") && allowedModules.includes("content")) || (item.href === "/projects" && allowedModules.includes("projects")) || (item.href === "/market-data" && allowedModules.includes("market_data")) || (item.href === "/discover" && allowedModules.includes("discover")) || (item.href === "/learning" && allowedModules.includes("learning")))
 
   return (
     <aside
@@ -147,7 +153,8 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: Side
       {/* Navigation */}
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
         {visibleNav.map((item) => {
-          const isActive = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href))
+          const isActive = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href + "/")
+            && !(item.href === "/content" && (pathname === "/content/drama" || pathname.startsWith("/content/drama/"))))
           const Icon = item.icon
 
           return (

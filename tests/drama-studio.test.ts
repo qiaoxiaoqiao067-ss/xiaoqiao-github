@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { blank, flaws, mergeReading, projectSchema, summary, template } from "../src/lib/drama/model"
+import { checkAdaptation, currentEdition, sourceChanged, splitEpisodes } from "../src/lib/drama/development"
 import { makeWord } from "../src/lib/drama/word"
 import { parseSubs } from "../src/lib/drama/media"
 import { routeAccess } from "../src/lib/supabase/route-access"
@@ -16,7 +17,7 @@ test("manual choice, source, editable screenplay, approved screenplay", () => {
   p.channel = "novel"
   assert.equal(summary(p).step, 1)
   p.source = "原文"
-  assert.equal(summary(p).step, 2)
+  assert.equal(summary(p).step, 1) // 校对原文仍属于素材成稿
   p.script = template
   assert.equal(summary(p).step, 3)
   p.final = true
@@ -50,4 +51,39 @@ test("Word roundtrip preserves Chinese, OS, VO and XML-sensitive characters", as
   const doc = await makeWord("短剧", input)
   const { value } = await mammoth.extractRawText({ buffer: Buffer.from(doc) })
   for (const line of input.split("\n")) assert.ok(value.includes(line))
+})
+
+test("editions and offline records survive reload without exposing the script in the project table", () => {
+  const raw = {
+    ...blank(),
+    title: "甲",
+    intel: "选题",
+    channel: "script",
+    version: 6,
+    script: template,
+    activeRoute: "A",
+    editions: { A: { text: template, origin: 2, review: "检查结尾" } },
+    handoff: { 送翻: { owner: "甲", status: "进行中", date: "2026-12-23" } },
+  }
+  const p = projectSchema.parse(raw)
+  assert.equal(summary(p).step, 3)
+  assert.ok(!("editions" in summary(p)) && !("handoff" in summary(p)))
+  assert.equal(summary({ ...p, delivered: { route: "A", version: 5 } }).step, 4)
+  assert.equal(summary({ ...p, activeRoute: "B" }).step, 2)
+  const changed = sourceChanged({ ...p, script: template + "\n△门关上。" })
+  assert.equal(currentEdition(changed, "A")?.origin, 2)
+  assert.equal(currentEdition(changed, "base")?.origin, 7)
+  assert.equal(changed.handoff?.送翻?.owner, "甲")
+  assert.equal(changed.activeRoute, undefined)
+  assert.equal(projectSchema.safeParse({ ...p, deadline: "2026-02-31" }).success, false)
+})
+
+test("localization preserves episode IDs and A preserves scene order", () => {
+  const extraScene = template + "\n第2场 餐厅 日 内"
+  const second = template.replace("第1集", "第2集")
+  assert.throws(() => checkAdaptation(template, extraScene, "A"))
+  assert.doesNotThrow(() => checkAdaptation(template, extraScene, "B"))
+  assert.throws(() => checkAdaptation(template, second, "B"))
+  assert.throws(() => splitEpisodes(template + "\n" + template))
+  assert.equal(splitEpisodes("剧名\n" + template + "\n" + second).length, 2)
 })

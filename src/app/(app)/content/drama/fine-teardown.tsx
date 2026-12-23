@@ -1,8 +1,10 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { ArrowLeft, Download, Film, UploadCloud } from "lucide-react"
+import { Download, Film, UploadCloud } from "lucide-react"
 import { request, scan } from "@/lib/drama/media"
+import { sourceChanged } from "@/lib/drama/development"
+import type { SourceProps } from "./development"
 import { type Project } from "@/lib/drama/model"
 import {
   edition,
@@ -27,19 +29,9 @@ async function linkedFile(url: string, signal: AbortSignal) {
   if (!blob.size || !blob.type.startsWith("video/")) throw Error("没有读到视频，请检查链接。")
   return new File([blob], new URL(url).hostname + " 视频", { type: blob.type })
 }
-export default function FineTeardown({
-  initial,
-  edit,
-  close,
-  onSaved,
-}: {
-  initial: Project
-  edit: boolean
-  close: () => void
-  onSaved: (p: Project) => void
-}) {
+export default function FineTeardown({ initial, edit, onSaved, lock }: SourceProps) {
   const [project, setProject] = useState(initial),
-    [title, setTitle] = useState(initial.title)
+    title = initial.title
   const episodes = project.teardown || []
   const next = (items: SavedEpisode[]) => Math.max(0, ...items.map((e) => e.number)) + 1
   const [number, setNumber] = useState(next(episodes)),
@@ -58,6 +50,10 @@ export default function FineTeardown({
     canEdit = edit && !project.archived && !project.final
   const unsaved = !!pending || title !== project.title
   useEffect(() => {
+    lock(unsaved || busy)
+    return () => lock(false)
+  }, [lock, unsaved, busy])
+  useEffect(() => {
     if (!busy && !unsaved) return
     const warn = (e: BeforeUnloadEvent) => e.preventDefault()
     window.addEventListener("beforeunload", warn)
@@ -70,7 +66,7 @@ export default function FineTeardown({
     ].sort((a, b) => a.number - b.number)
     const result = await request<{ project: Project }>({
       job: "save",
-      project: { ...base, title: title.trim(), teardown: entries },
+      project: sourceChanged({ ...base, title: title.trim(), teardown: entries }),
     })
     setProject(result.project)
     onSaved(result.project)
@@ -183,31 +179,12 @@ export default function FineTeardown({
     }
   }
   return (
-    <section className="ds-block">
-      <div className="ds-row">
-        <button
-          disabled={busy}
-          onClick={() => {
-            if (!unsaved || confirm("放弃尚未保存的修改并返回？")) close()
-          }}
-        >
-          <ArrowLeft />
-          返回项目
-        </button>
-        <small>{edition}</small>
-      </div>
+    <section className="ds-work">
       <div className="ds-panel ds-block">
-        <h1>短剧精细扒剧</h1>
-        <label>
-          剧名
-          <input
-            value={title}
-            maxLength={100}
-            disabled={!canEdit || busy}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="输入剧名"
-          />
-        </label>
+        <div className="ds-row">
+          <h2>精细扒剧</h2>
+          <small>{edition}</small>
+        </div>
         {canEdit && (
           <fieldset disabled={busy || !!pending} style={{ border: 0, padding: 0, margin: 0 }}>
             <div className="ds-buttons">

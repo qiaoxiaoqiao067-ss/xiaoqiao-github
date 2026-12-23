@@ -1,8 +1,9 @@
 import { episodesSchema } from "./teardown"
 import { pilotSchema } from "./pilot"
 import { z } from "zod"
-export const stages = ["选题储备", "已立项", "素材校对", "剧本审校", "已定稿"]
+import { developmentFields, progress } from "./development"
 export const projectSchema = z.object({
+  ...developmentFields,
   id: z.string().uuid(),
   version: z.number().int().nonnegative(),
   title: z.string().trim().min(1).max(100),
@@ -10,7 +11,7 @@ export const projectSchema = z.object({
   owner: z.string().max(60),
   market: z.string().max(80),
   reference: z.string().max(1000),
-  channel: z.enum(["", "video", "novel"]),
+  channel: z.enum(["", "video", "novel", "script"]),
   source: z.string().max(1000000),
   file: z.string().max(1200),
   brief: z.string().max(2000),
@@ -22,7 +23,11 @@ export const projectSchema = z.object({
   updated: z.string().max(50),
 })
 export type Project = z.infer<typeof projectSchema>
-export type Summary = Omit<Project, "source" | "script" | "brief" | "file" | "pilot" | "teardown"> & {
+export type Summary = Omit<
+  Project,
+  "source" | "script" | "brief" | "file" | "pilot" | "teardown" | "editions" | "handoff"
+> & {
+  action: string
   step: number
 }
 export function blank(): Project {
@@ -58,7 +63,9 @@ export function summary(p: Project): Summary {
     updated,
     final,
     archived,
-    step: final ? 4 : p.teardown?.length ? 3 : p.script.trim() ? 3 : p.source.trim() ? 2 : channel ? 1 : 0,
+    deadline: p.deadline,
+    activeRoute: p.activeRoute,
+    ...progress(p),
   }
 }
 export const episode = /^第\s*[\d零〇一二三四五六七八九十百两]+\s*集/

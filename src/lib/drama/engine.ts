@@ -1,3 +1,4 @@
+import { REVIEW_PROMPT, normalizeReviewScore } from "../reviews/review-standard"
 import { z } from "zod"
 import { observations, checkpoint } from "./teardown"
 import { teamInstructions } from "./teardown-instructions"
@@ -7,6 +8,15 @@ const picture = z
   .max(640000)
   .regex(/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/)
 export const aiInput = z.discriminatedUnion("job", [
+  z.object({
+    job: z.literal("develop"),
+    task: z.enum(["localize", "review", "revise"]),
+    route: z.enum(["base", "A", "B"]),
+    text: z.string().trim().min(1).max(150000),
+    context: z.string().max(20000),
+    market: z.string().max(80),
+    brief: z.string().max(2000),
+  }),
   z.object({
     job: z.literal("restore"),
     images: z.array(picture).min(1).max(24),
@@ -62,6 +72,50 @@ export const dialogue = z
   .max(45)
 function instruction(q: Input) {
   switch (q.job) {
+    case "develop": {
+      const goal = "目标市场：" + (q.market || "北美") + "。指定保护项与要求：" + q.brief
+      if (q.task === "review")
+        return (
+          REVIEW_PROMPT +
+          "\n" +
+          goal +
+          "\n请定位集场并给出具体修改动作。复审时核对上次意见及关联场次。上次意见：" +
+          q.context +
+          "\n待审正文：\n" +
+          q.text
+        )
+      const route =
+        q.route === "A"
+          ? "直接本地化。逐场保持场号、剧情、反转、证据功能、角色关系、知情顺序和结尾。只调整姓名、生活场景、道具外观与口语，保持行为后果。"
+          : q.route === "B"
+            ? "文化叙事改编。保留核心情绪回报和结局，按当地环境重建施压规则、选择的代价、动机与反击，允许重组场次。核对相邻集的伏笔、道具和因果。"
+            : "保持原有叙事与题材。"
+      if (q.task === "revise") {
+        const numbered = q.text
+          .split("\n")
+          .map((line, i) => i + 1 + " " + line)
+          .join("\n")
+        return (
+          goal +
+          "\n" +
+          route +
+          '\n依据审稿意见只修改确有问题的动作或对白。禁止增加场次、续写、提前揭底、修改受保护原句。意见不适用时返回空数组。只输出 JSON 对象 {"edits":[{"line":5,"text":"角色：替换后的单行对白"}]}。line 为原行号，text 不含行号。\n参考：' +
+          q.context +
+          "\n待修集：\n" +
+          numbered
+        )
+      }
+      return (
+        goal +
+        "\n" +
+        route +
+        "\n将所给分场稿写为适合海外竖屏拍摄的中文母稿。用目标市场自然人名的中文译名，结合已给的前文承接。" +
+        "保持集号和集数，保留指定原句、待核项。人物称谓跨集一致。只交中文分场正文，首行第N集，每场写第N场 地点 日/夜 内/外、人物：、△动作、角色：对白。禁止 Markdown。\n上下文仅供参考，不要重写或重复：\n" +
+        q.context +
+        "\n本批正文：\n" +
+        q.text
+      )
+    }
     case "restore":
       return (
         teamInstructions +
@@ -144,8 +198,20 @@ export async function generate(
       model,
       temperature: q.job === "write" && q.channel === "novel" ? 0.5 : 0.1,
       max_tokens:
-        q.job === "write" ? 16000 : q.job === "restore" ? 3200 : q.job === "transcribe" ? 2000 : 6000,
-      ...(q.job === "transcribe" || q.job === "restore" ? { response_format: { type: "json_object" } } : {}),
+        q.job === "develop"
+          ? q.task === "review"
+            ? 6500
+            : Math.max(2400, Math.min(16000, q.text.length * 3))
+          : q.job === "write"
+            ? Math.max(4000, Math.min(16000, q.text.length * 3))
+            : q.job === "restore"
+              ? 3200
+              : q.job === "transcribe"
+                ? 2000
+                : 6000,
+      ...(q.job === "transcribe" || q.job === "restore" || (q.job === "develop" && q.task !== "localize")
+        ? { response_format: { type: "json_object" } }
+        : {}),
       messages: [
         {
           role: "system",
@@ -161,12 +227,99 @@ export async function generate(
     const { audio, ...visual } = q
     if (audio) return { ...(await generate(visual)), visualOnly: true }
   }
+  if (response.status === 402) throw Error("AI 服务可用额度不足，请稍后重试或直接编辑底稿。")
   if (!response.ok) throw new Error("AI 服务请求失败（" + response.status + "），请检查模型配置或稍后重试。")
   const data = await response.json()
   const choice = data.choices?.[0]
   if (choice?.finish_reason === "length") throw new Error("输出超过模型限制，请缩小集数或分段处理。")
   const text = choice?.message?.content?.trim()
   if (!text || typeof text !== "string") throw new Error("AI 没有返回正文，请检查素材后重试。")
+  if (q.job === "develop" && q.task === "revise") {
+    try {
+      const lines = q.text.split("\n")
+      const edits = z
+        .array(
+          z.object({
+            line: z.number().int().min(1).max(lines.length),
+            text: z
+              .string()
+              .trim()
+              .min(1)
+              .max(1500)
+              .regex(/^[^\r\n]+$/),
+          }),
+        )
+        .parse(JSON.parse(text).edits)
+      const used = new Set<number>()
+      for (const { line, text } of edits) {
+        const old = lines[line - 1].trim()
+        const prefix = old.match(/^(?:△|[^：:]{1,36}[：:])/)?.[0]
+        if (
+          !prefix ||
+          /^人物[：:]/.test(old) ||
+          !text.startsWith(prefix) ||
+          used.has(line) ||
+          q.brief.includes("【保留原句】" + old)
+        )
+          continue
+        used.add(line)
+        lines[line - 1] = text
+      }
+      return { text: lines.join("\n") }
+    } catch {
+      throw Error("AI 返修建议格式异常，原稿已保留。")
+    }
+  }
+  if (q.job === "develop" && q.task === "review") {
+    try {
+      const data = JSON.parse(text)
+      const score = normalizeReviewScore(data)
+      if (
+        score === null ||
+        data.dimensions?.length !== 10 ||
+        data.dimensions.map((d: { max_score: number }) => Number(d.max_score)).join() !==
+          "20,20,14,12,12,7,6,4,3,2" ||
+        data.dimensions.some(
+          (d: { score: number; max_score: number }) =>
+            !Number.isFinite(d.score) || d.score < 0 || d.score > d.max_score,
+        )
+      )
+        throw Error()
+      const grade = score >= 88 ? "S" : score >= 80 ? "A+" : score >= 72 ? "A" : score >= 60 ? "B" : "C"
+      const risk = data.modules.compliance
+      return {
+        text: [
+          "商业评分 " + score + "/100 · " + grade + "　置信度 " + data.confidence + "%",
+          data.material.coverage + "　" + data.material.completeness,
+          data.summary,
+          "发行风险 " + risk.level + "　" + risk.summary,
+          "优先修改",
+          ...data.priority_fixes,
+          ...data.editorial_actions.must_fix,
+          "人工确认",
+          ...data.editorial_actions.human_check,
+          "评分依据",
+          ...data.dimensions.map(
+            (d: Record<string, string>) =>
+              d.name +
+              " " +
+              d.score +
+              "/" +
+              d.max_score +
+              "　" +
+              d.evidence +
+              "　" +
+              d.finding +
+              "　" +
+              d.suggestion,
+          ),
+          data.next_action,
+        ].join("\n"),
+      }
+    } catch {
+      throw Error("AI 审稿结果不完整，请重新审稿。")
+    }
+  }
   if (q.job === "restore") {
     try {
       return { report: checkpoint(observations.parse(JSON.parse(text)), q.duration) }
