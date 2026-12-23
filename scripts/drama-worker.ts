@@ -1,4 +1,5 @@
-import { readFile, mkdir } from "node:fs/promises"
+import { makeWord } from "../src/lib/drama/word"
+import { readFile, mkdir, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { z } from "zod"
@@ -24,6 +25,7 @@ async function main() {
   }
   process.on("SIGTERM", stop)
   process.on("SIGINT", stop)
+  const attempts = new Map<string, number>()
   async function work(id: string) {
     const job = await q.job(id)
     const prev = await q.state(id)
@@ -69,16 +71,38 @@ async function main() {
         if (other.script !== script)
           throw new StudioError("项目在生成时被修改，未覆盖新版本。改编稿保留在本机。")
       }
+      if (process.env.DRAMA_WORD_DIR) {
+        try {
+          const folder = resolve(process.env.DRAMA_WORD_DIR)
+          await mkdir(folder, { recursive: true, mode: 0o700 })
+          const safe = Array.from(p.title.replace(/[^\p{L}\p{N}（）_-]/gu, "_"))
+            .slice(0, 52)
+            .join("")
+          const name = safe + "_" + total + "集_" + id.slice(0, 8) + "_v" + (p.version + 1) + ".docx"
+          await writeFile(resolve(folder, name), await makeWord(p.title, script), { mode: 0o600, flag: "wx" })
+          console.log("Word 已保存至", folder)
+        } catch {
+          console.warn("本地备份未写入，仍可从工作台下载。")
+        }
+      }
       await report("done", "剧本已保存", p.version + 1)
     } catch (err) {
       if (shutdown) return
       if (control.signal.aborted) await report("stopped", "已停止生成。")
-      else if (err instanceof StudioError) await report("error", err.message)
-      else throw err // transient network or storage error; resume at last completed checkpoint
+      else if (err instanceof StudioError) {
+        const n = attempts.get(id) || 0
+        if ((err.message.startsWith("Codex 未完成") || err.message.startsWith("本机生成超时")) && n < 2) {
+          attempts.set(id, n + 1)
+          await report("running", "连接中断，准备从上一批继续")
+          return
+        }
+        await report("error", err.message)
+      } else throw err // transient network or storage error; resume at last completed checkpoint
     } finally {
       clearInterval(watch)
       active = undefined
     }
+    attempts.delete(id)
     await q.finish(id)
   }
   await q.pulse()

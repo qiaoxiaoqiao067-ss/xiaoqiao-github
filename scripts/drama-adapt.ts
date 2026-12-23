@@ -66,6 +66,14 @@ export async function codex(prompt: string, signal: AbortSignal, dir: string) {
       ],
       { cwd: dir, env: { ...env, NODE_ENV: "production" }, stdio: "pipe", signal, timeout: 900000 },
     )
+    // The assertion is tied to this generation only. Closing the lid still suspends the Mac.
+    if (process.platform === "darwin" && child.pid) {
+      const awake = spawn("/usr/bin/caffeinate", ["-i", "-w", String(child.pid)], {
+        stdio: "ignore",
+        env: { NODE_ENV: "production" },
+      })
+      awake.on("error", () => {})
+    }
     let text = "",
       error = ""
     child.stdout.setEncoding("utf8").on("data", (s) => {
