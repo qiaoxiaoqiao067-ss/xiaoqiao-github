@@ -1,0 +1,92 @@
+import { episode, scene } from "./model"
+const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+const ns = "http://schemas.openxmlformats.org/"
+const word = ns + "wordprocessingml/2006/main"
+function escapeText(text: string) {
+  return Array.from(text)
+    .filter((c) => c.codePointAt(0)! >= 32 && c !== "\uFFFE" && c !== "\uFFFF")
+    .join("")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+}
+export async function makeWord(title: string, text: string, novel = false) {
+  const { default: JSZip } = await import("jszip")
+  const zip = new JSZip()
+  zip.file(
+    "[Content_Types].xml",
+    xml +
+      '<Types xmlns="' +
+      ns +
+      'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+  )
+  zip.file(
+    "_rels/.rels",
+    xml +
+      '<Relationships xmlns="' +
+      ns +
+      'package/2006/relationships"><Relationship Id="rId1" Type="' +
+      ns +
+      'officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+  )
+  function paragraph(line: string, size: number, heading = false, center = false, newPage = false) {
+    return (
+      "<w:p><w:pPr>" +
+      (heading ? "<w:keepNext/>" : "") +
+      (newPage ? "<w:pageBreakBefore/>" : "") +
+      '<w:spacing w:before="' +
+      (heading ? 160 : 0) +
+      '" w:after="' +
+      (heading ? 140 : 80) +
+      '" w:line="360" w:lineRule="auto"/>' +
+      (novel && !heading ? '<w:ind w:firstLine="480"/>' : "") +
+      (center ? '<w:jc w:val="center"/>' : "") +
+      '</w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="' +
+      (heading ? "黑体" : "宋体") +
+      '"/>' +
+      (heading ? "<w:b/>" : "") +
+      '<w:sz w:val="' +
+      size +
+      '"/></w:rPr><w:t xml:space="preserve">' +
+      escapeText(line) +
+      "</w:t></w:r></w:p>"
+    )
+  }
+  let epCount = 0
+  const paragraphs = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      if (novel) return paragraph(l, 24, /^第.{1,9}[章节卷]/.test(l))
+      if (episode.test(l)) return paragraph(l, 32, true, true, epCount++ > 0)
+      if (scene.test(l)) return paragraph(l, 28, true)
+      return paragraph(l, 24, /^人物[：:]/.test(l))
+    })
+  zip.file(
+    "word/document.xml",
+    xml +
+      '<w:document xmlns:w="' +
+      word +
+      '"><w:body>' +
+      paragraph(title, 38, true, true) +
+      paragraphs.join("") +
+      '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1360" w:right="1360" w:bottom="1360" w:left="1360" w:header="680" w:footer="680" w:gutter="0"/></w:sectPr></w:body></w:document>',
+  )
+  return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" })
+}
+export async function download(title: string, text: string, novel = false) {
+  const buffer = await makeWord(title, text, novel)
+  const url = URL.createObjectURL(
+    new Blob([new Uint8Array(buffer)], {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }),
+  )
+  const a = document.createElement("a")
+  a.href = url
+  a.download = title.replace(/[\\/:*?"<>|]/g, "_") + (novel ? "_小说原文" : "_分场剧本") + ".docx"
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 20000)
+}
