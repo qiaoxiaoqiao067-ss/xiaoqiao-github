@@ -111,7 +111,7 @@ const audit = z.object({
   business: z.enum(["PASS", "FAIL"]),
   compliance: z.enum(["PASS", "FAIL"]),
   notes: z.string(),
-  changes: z.array(z.object({ before: z.string().min(3), after: z.string().min(1) })).max(60),
+  changes: z.array(z.object({ before: z.string().min(3), after: z.string().min(1) })),
 })
 export function revise(script: string, raw: string) {
   const report = audit.parse(JSON.parse(raw))
@@ -123,7 +123,10 @@ export function revise(script: string, raw: string) {
   }
   if (report.business !== "PASS" || report.compliance !== "PASS")
     throw new StudioError("审校仍有问题，请调整出稿要求后重试。")
+  // Use the shared stage validator’s existing time vocabulary.
   return result
+    .replace(/^(第\s*\d+\s*场[^\n]+?\s)暮(\s[内外]\s*$)/gm, "$1黄昏$2")
+    .replace(/^【卡黑】$/gm, "△画面切黑。")
 }
 
 export async function adapt(
@@ -227,8 +230,7 @@ export async function adapt(
   const result = await get("reviewed", async () => {
     let retry = ""
     for (let pass = 1; pass <= 2; pass++) {
-      const raw = await ask(gates, reviewTask + retry, { plan, draft, text })
-      await writeFile(join(dir, "review-" + pass + ".txt"), raw, { mode: 0o600 })
+      const raw = await get("review-" + pass, () => ask(gates, reviewTask + retry, { plan, draft, text }))
       try {
         const updated = revise(draft, raw)
         const problem = checkEpisodes(updated, 1, count)
@@ -243,6 +245,7 @@ export async function adapt(
     }
     throw new Error()
   })
+  if (result.length > 150000) throw new StudioError("超出项目字数上限，请减少集数。")
   const issue = checkEpisodes(result, 1, count)
   if (issue) throw new StudioError(issue)
   return result

@@ -54,3 +54,15 @@ test("twenty episodes retained in DOCX", async () => {
   assert.equal(xml.match(/第\d+集/g)?.length, 20)
   assert.equal(xml.match(/w:pageBreakBefore/g)?.length, 19)
 })
+test("long reviews can retain all exact edits and use studio scene headings", () => {
+  const changes = Array.from({ length: 88 }, (_, i) => ({
+    before: "△原动作" + i + "。",
+    after: "△新动作" + i + "。",
+  }))
+  const raw = JSON.stringify({ business: "PASS", compliance: "PASS", notes: "", changes })
+  const input = "第1场 江城 暮 外\n" + changes.map((c) => c.before).join("\n") + "\n【卡黑】"
+  const result = revise(input, raw)
+  assert.equal(result.match(/新动作/g)?.length, 88)
+  assert.ok(result.startsWith("第1场 江城 黄昏 外"))
+  assert.ok(result.endsWith("△画面切黑。"))
+})
