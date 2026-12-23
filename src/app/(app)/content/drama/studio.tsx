@@ -331,20 +331,30 @@ function Editor({
     if (!local) return
     let live = true
     let timer: ReturnType<typeof setTimeout>
+    let pending: AbortController | undefined
+    let finished = false
     const poll = async () => {
+      if (!live || finished) return
+      const controller = new AbortController()
+      pending = controller
+      const timeout = setTimeout(() => controller.abort(), 25000)
       try {
         const { state, online } = await request<{ state: RunState | null; online: boolean }>(
           { action: "status", id: p.id, version: p.version },
           "/local",
+          controller.signal,
         )
-        if (!live) return
+        if (!live || controller !== pending) return
         setOnline(online)
+        if (auto.current) setNote("")
         if (state?.phase === "done" && state.version) {
           const { project } = await request<{ project: Project }>(
             undefined,
             "?id=" + p.id + "&version=" + state.version,
+            controller.signal,
           )
-          if (!live) return
+          if (!live || controller !== pending) return
+          finished = true
           if (auto.current && auto.current !== p.id + "-" + p.version) return
           const shouldDownload = auto.current === p.id + "-" + p.version
           auto.current = ""
@@ -358,7 +368,7 @@ function Editor({
           set(project)
           setSaved(project)
           tab("script")
-          setNote("审校稿已保存")
+          setNote(shouldDownload ? "审校稿已保存。若浏览器未下载，请点击「下载 Word 剧本」。" : "审校稿已保存")
           if (shouldDownload)
             try {
               await download(project.title, project.script)
@@ -370,6 +380,7 @@ function Editor({
         if (state) {
           setJob(state)
           if (state.phase === "error" || state.phase === "stopped") {
+            finished = true
             auto.current = ""
             setStopping(false)
             return
@@ -377,16 +388,33 @@ function Editor({
         }
         timer = setTimeout(poll, state ? 6000 : 30000)
       } catch (e) {
-        if (!live) return
+        if (!live || controller !== pending) return
         setOnline(null)
-        if (auto.current) setNote(errorText(e))
+        if (auto.current) setNote(errorText(e).includes("登录已过期") ? errorText(e) : "进度暂时无法同步，正在重连，请勿重复提交。")
         timer = setTimeout(poll, 10000)
+      } finally {
+        clearTimeout(timeout)
+        if (pending === controller) pending = undefined
       }
     }
+    const resume = () => {
+      if (!live || finished || document.hidden) return
+      clearTimeout(timer)
+      pending?.abort()
+      pending = undefined
+      timer = setTimeout(poll, 100)
+    }
     timer = setTimeout(poll, 100)
+    window.addEventListener("online", resume)
+    window.addEventListener("pageshow", resume)
+    document.addEventListener("visibilitychange", resume)
     return () => {
       live = false
       clearTimeout(timer)
+      pending?.abort()
+      window.removeEventListener("online", resume)
+      window.removeEventListener("pageshow", resume)
+      document.removeEventListener("visibilitychange", resume)
     }
   }, [local, p.id, p.version, dirty, job?.phase])
   function patch(part: Partial<Project>) {
