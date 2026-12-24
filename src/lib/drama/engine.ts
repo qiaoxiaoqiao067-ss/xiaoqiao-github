@@ -1,6 +1,6 @@
 import { REVIEW_PROMPT, normalizeReviewScore } from "../reviews/review-standard"
 import { z } from "zod"
-import { observations, checkpoint } from "./teardown"
+import { observations, windowReport } from "./teardown"
 import { teamInstructions } from "./teardown-instructions"
 import { template } from "./model"
 const picture = z
@@ -19,6 +19,7 @@ export const aiInput = z.discriminatedUnion("job", [
   }),
   z.object({
     job: z.literal("restore"),
+    start: z.number().min(0).max(1200).optional(),
     images: z.array(picture).min(1).max(24),
     audio: z
       .string()
@@ -124,7 +125,7 @@ function instruction(q: Input) {
           ? "请复听附带原声，比对初稿、字幕和口型。"
           : "本窗未直接附带音频。若资料含本机语音转写，与画面和字幕交叉核对，标记差异，勿声称复听声源或音效。否则仅据画面字幕整理。") +
         "片段内换场时间 at 是相对本窗起点的秒数。第一场 at=0，若承接上窗同场则 continues=true。" +
-        "按声画顺序逐行输出，保留每句原话、听者动作、【音效】【特效】【画面文字】。标明不确定处。" +
+        "后续场次continues=false。对白逐句忠实译成中文，身份条保留原文。严格沿用前文人物表，反打不换说话人，电话、回响与现场分开，跨窗同一句只记一次。按声画顺序逐行输出，保留每句原意、听者动作、【音效】【特效】【画面文字】。标明不确定处。" +
         "人物身份依据写 characters，疑点注明本集时间与场景写 notes。空镜的 cast 为空数组。" +
         '只返回 JSON {"characters":["角色及依据"],"notes":[],"scenes":[{"at":0,"continues":false,"heading":"地点 日/夜 内/外","cast":["角色"],"lines":["△动作","角色：原话"]}]}。' +
         "\n前文人物与衔接参考（不要重抄）：" +
@@ -322,7 +323,7 @@ export async function generate(
   }
   if (q.job === "restore") {
     try {
-      return { report: checkpoint(observations.parse(JSON.parse(text)), q.duration) }
+      return { report: windowReport(observations.parse(JSON.parse(text)), q.start ?? 0, q.duration) }
     } catch {
       throw new Error("逐场结果格式或时间码异常，请重试本集。")
     }

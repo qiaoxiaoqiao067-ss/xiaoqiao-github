@@ -212,7 +212,7 @@ export default function Studio() {
           >
             {(props) =>
               props.initial.teardown ? (
-                <FineTeardown {...props} />
+                <FineTeardown {...props} localOwner={localOwner} />
               ) : (
                 <Editor {...props} localOwner={localOwner} />
               )

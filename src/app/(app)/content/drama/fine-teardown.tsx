@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { Download, Film, UploadCloud } from "lucide-react"
+import { macVideo } from "@/lib/drama/mac-video"
 import { request, scan } from "@/lib/drama/media"
 import { sourceChanged } from "@/lib/drama/development"
 import type { SourceProps } from "./development"
@@ -29,7 +30,14 @@ async function linkedFile(url: string, signal: AbortSignal) {
   if (!blob.size || !blob.type.startsWith("video/")) throw Error("没有读到视频，请检查链接。")
   return new File([blob], new URL(url).hostname + " 视频", { type: blob.type })
 }
-export default function FineTeardown({ initial, edit, onSaved, lock }: SourceProps) {
+export default function FineTeardown({
+  initial,
+  edit,
+  onSaved,
+  lock,
+  localOwner,
+}: SourceProps & { localOwner: boolean }) {
+  const [mac, setMac] = useState(localOwner)
   const [project, setProject] = useState(initial),
     title = initial.title
   const episodes = project.teardown || []
@@ -108,24 +116,30 @@ export default function FineTeardown({ initial, edit, onSaved, lock }: SourcePro
           draft: new EpisodeDraft(),
           previous: previous ? previous.cast + "\n上集结尾：" + previous.script.slice(-1500) : "",
         }
-        const script = await scan(
-          f,
-          true,
-          1,
-          (msg) => setStatus("第" + n + "集 · " + msg),
-          ctrl.signal,
-          undefined,
-          options,
-        )
+        const entry =
+          localOwner && mac
+            ? await macVideo(f, base, n, (msg) => setStatus("第" + n + "集 · " + msg), ctrl.signal)
+            : await (async () => {
+                const script = await scan(
+                  f,
+                  true,
+                  1,
+                  (msg) => setStatus("第" + n + "集 · " + msg),
+                  ctrl.signal,
+                  undefined,
+                  options,
+                )
+                ctrl.signal.throwIfAborted()
+                return {
+                  number: n,
+                  source: f.name.slice(0, 300),
+                  duration: options.duration,
+                  script,
+                  cast: [...options.draft.cast].join("\n"),
+                  notes: [...options.draft.notes].join("\n"),
+                }
+              })()
         ctrl.signal.throwIfAborted()
-        const entry = {
-          number: n,
-          source: f.name.slice(0, 300),
-          duration: options.duration,
-          script,
-          cast: [...options.draft.cast].join("\n"),
-          notes: [...options.draft.notes].join("\n"),
-        }
         setPending(entry)
         setStatus("正在保存第" + n + "集")
         base = await persist(base, entry)
@@ -239,9 +253,21 @@ export default function FineTeardown({ initial, edit, onSaved, lock }: SourcePro
                 onChange={(e) => setNumber(Number(e.target.value))}
               />
             </label>
+            {localOwner && (
+              <label>
+                处理方式
+                <select value={mac ? "mac" : "cloud"} onChange={(e) => setMac(e.target.value === "mac")}>
+                  <option value="mac">本机精细拉片 · Mac + Codex</option>
+                  <option value="cloud">云端分段处理</option>
+                </select>
+              </label>
+            )}
             <p>
-              每集最多 20 分钟、360
-              MB。开始后，画面和音轨会分段发送给工作台配置的云端模型。请保持页面打开，每集完成后自动保存。若云端无法接收音频，浏览器会尝试下载语音模型，在本机转写。
+              每集最多 20 分钟、360 MB。
+              {mac && localOwner
+                ? "本机解码，画面和语音识别结果交给 Codex 核对。中断后重选同一文件续跑。"
+                : "分段发送画面和音轨给云端模型，必要时在浏览器转写。"}
+              请保持页面打开，完成后自动保存。
             </p>
             <button className="ds-primary" onClick={start}>
               开始逐集扒剧

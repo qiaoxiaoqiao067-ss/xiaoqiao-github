@@ -37,6 +37,7 @@ export async function makeWord(title: string, text: string, novel = false, repor
     return (
       "<w:p><w:pPr>" +
       (heading ? "<w:keepNext/>" : "") +
+      (fine ? "<w:keepLines/>" : "") +
       (newPage ? "<w:pageBreakBefore/>" : "") +
       '<w:spacing w:before="' +
       (heading ? 160 : 0) +
@@ -75,21 +76,50 @@ export async function makeWord(title: string, text: string, novel = false, repor
     )
   }
   let epCount = 0
-  const paragraphs = text
+  const lines = text
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean)
-    .map((l) => {
-      if (fine && ["分集索引", "人物表", "校注"].includes(l))
-        return paragraph(l, 30, true, false, l === "校注")
-      if (fine && l.startsWith("第 ")) return paragraph(l, 23)
-      if (report)
-        return paragraph(l, /^0[1-5]　/.test(l) ? 28 : 23, /^0[1-5]　/.test(l) || /^第\d+集 · /.test(l))
-      if (novel) return paragraph(l, 24, /^第.{1,9}[章节卷]/.test(l))
-      if (episode.test(l)) return paragraph(l, 32, true, true, epCount++ > 0)
-      if (scene.test(l)) return paragraph(l, 28, true)
-      return paragraph(l, 24, /^人物[：:]/.test(l))
-    })
+  const paragraphs = lines.map((l) => {
+    if (fine && ["分集索引", "人物表", "校注"].includes(l)) return paragraph(l, 30, true, false, l === "校注")
+    if (fine && l.startsWith("第 ")) return paragraph(l, 23)
+    if (report)
+      return paragraph(l, /^0[1-5]　/.test(l) ? 28 : 23, /^0[1-5]　/.test(l) || /^第\d+集 · /.test(l))
+    if (novel) return paragraph(l, 24, /^第.{1,9}[章节卷]/.test(l))
+    if (episode.test(l)) return paragraph(l, 32, true, true, fine || epCount++ > 0)
+    if (scene.test(l)) return paragraph(l, 28, true)
+    return paragraph(l, 24, /^人物[：:]/.test(l))
+  })
+  // Repeat the scene and cast on each continued page without guessing pagination.
+  if (fine) {
+    for (let i = 0; i + 2 < lines.length; i++) {
+      if (!scene.test(lines[i]) || !/^人物[：:]/.test(lines[i + 1])) continue
+      let end = i + 2
+      while (
+        end < lines.length &&
+        !episode.test(lines[end]) &&
+        !scene.test(lines[end]) &&
+        lines[end] !== "校注"
+      )
+        end++
+      if (end === i + 2) continue
+      for (let j = i; j < end; j++) {
+        paragraphs[j] =
+          (j === i
+            ? '<w:tbl><w:tblPr><w:tblW w:w="9190" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="9190"/></w:tblGrid>'
+            : "") +
+          "<w:tr><w:trPr><w:cantSplit/>" +
+          (j < i + 2 ? "<w:tblHeader/>" : "") +
+          '</w:trPr><w:tc><w:tcPr><w:tcW w:w="9190" w:type="dxa"/></w:tcPr>' +
+          paragraphs[j] +
+          "</w:tc></w:tr>" +
+          (j === end - 1
+            ? '</w:tbl><w:p><w:pPr><w:spacing w:line="20" w:lineRule="exact"/></w:pPr></w:p>'
+            : "")
+      }
+      i = end - 1
+    }
+  }
   zip.file(
     "word/document.xml",
     xml +

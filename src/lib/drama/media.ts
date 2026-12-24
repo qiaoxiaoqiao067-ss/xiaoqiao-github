@@ -258,6 +258,7 @@ export async function scan(
         tick("复看动作、反应与发声方式 · " + label)
         const input = {
           job: "restore",
+          start,
           duration,
           audio: sound,
           images: stills,

@@ -51,3 +51,33 @@ test("reads a public video source from a share page", () => {
   assert.throws(() => publicUrl("file:///tmp/a.mp4"))
   assert.throws(() => pageVideo("<p>登录</p>", new URL("https://example.org")))
 })
+test("absolute window times, spurious continuation and duplicated boundary speech", async () => {
+  const { windowReport } = await import("../src/lib/drama/teardown")
+  const a = {
+    at: 0,
+    heading: "内 夜 门厅",
+    cast: ["客人"],
+    lines: ["客人：明天我们一起走。"],
+    continues: false,
+  }
+  const draft = new EpisodeDraft()
+  draft.add({ characters: [], notes: [], scenes: [a] }, 0, 8)
+  const result = windowReport(
+    {
+      characters: [],
+      notes: [],
+      scenes: [
+        { ...a, at: 8, lines: [...a.lines, "△客人回头。"] },
+        { ...a, at: 12, continues: true, heading: "外 夜 院子", lines: ["客人：走。", "客人：走。"] },
+      ],
+    },
+    8,
+    8,
+  )
+  draft.add(result, 8, 16)
+  assert.equal(draft.sections.length, 2)
+  assert.equal(draft.sections[0].end, 12)
+  assert.equal(draft.sections[0].lines.length, 2)
+  assert.equal(draft.sections[1].lines.length, 2)
+  assert.throws(() => windowReport({ ...result, scenes: [a, { ...a, at: 19 }] }, 8, 8))
+})

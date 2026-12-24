@@ -51,6 +51,28 @@ export function checkpoint(report: Observations, span: number) {
     throw Error("逐场时间码异常，请重试本集。")
   return report
 }
+// Convert a uniform absolute clock only with a known origin. Never clamp or reorder cuts.
+export function windowReport(input: Observations, start: number, span: number) {
+  const offset = input.scenes[0].at === start ? start : 0
+  const scenes = input.scenes.map((s, i) => ({
+    ...s,
+    at: Number((s.at - offset).toFixed(4)),
+    continues: i === 0 && s.continues,
+  }))
+  return checkpoint({ ...input, scenes }, span)
+}
+function overlap(a: string[], b: string[]) {
+  const key = (s: string) => s.replace(/[，。！？、…\s]/g, "")
+  for (let n = Math.min(a.length, b.length); n > 0; n--) {
+    const head = b.slice(0, n)
+    if (
+      head.some((l) => /^[^△【]{1,24}：.{6}/.test(l)) &&
+      head.every((l, i) => key(l) === key(a[a.length - n + i]))
+    )
+      return n
+  }
+  return 0
+}
 export class EpisodeDraft {
   sections: { start: number; end: number; heading: string; cast: Set<string>; lines: string[] }[] = []
   cast = new Set<string>()
@@ -61,13 +83,14 @@ export class EpisodeDraft {
     for (const n of report.notes) this.notes.add(stamp(start) + "–" + stamp(end) + "　" + n)
     report.scenes.forEach((s, i, a) => {
       let section = this.sections.at(-1)
-      if (!section || !s.continues) {
+      const join = i === 0 && section?.end === start && (s.continues || section.heading === s.heading)
+      if (!section || !join) {
         section = { start: start + s.at, end, heading: s.heading, cast: new Set(), lines: [] }
         this.sections.push(section)
       }
       section.end = a[i + 1] ? start + a[i + 1].at : end
       s.cast.forEach((c) => section.cast.add(c))
-      section.lines.push(...s.lines)
+      section.lines.push(...s.lines.slice(join ? overlap(section.lines, s.lines) : 0))
     })
   }
   script() {
@@ -86,7 +109,7 @@ export function mergedText(items: SavedEpisode[]) {
   const sorted = [...items].sort((a, b) => a.number - b.number)
   return [
     "分集索引",
-    ...sorted.map((e) => "第 " + e.number + " 集　" + e.source + "　" + stamp(e.duration)),
+    ...sorted.map((e) => "第 " + e.number + " 集　" + e.source + "　" + stamp(Math.round(e.duration))),
     "人物表",
     ...sorted.map((e) => "第 " + e.number + " 集　" + (e.cast || "未辨识到具名人物")),
     ...sorted.map((e) => "第" + e.number + "集\n" + e.script),
