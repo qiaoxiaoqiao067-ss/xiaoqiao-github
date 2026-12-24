@@ -196,9 +196,12 @@ export default function FineTeardown({
     <section className="ds-work">
       <div className="ds-panel ds-block">
         <div className="ds-row">
-          <h2>精细扒剧</h2>
+          <h2>视频转剧本 · 精细扒剧</h2>
           <small>{edition}</small>
         </div>
+        <p className="ds-small">
+          按原片核对声源、动作、画面文字和集尾最后一帧。人物或读数存疑时标记待核，保留原集顺序。小说阅读录屏请用「小说转剧本」。
+        </p>
         {canEdit && (
           <fieldset disabled={busy || !!pending} style={{ border: 0, padding: 0, margin: 0 }}>
             <div className="ds-buttons">

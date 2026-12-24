@@ -25,8 +25,8 @@ type Channel = Project["channel"]
 const materials = Object.keys(channels) as Channel[]
 const routeOptions = Object.keys(routes) as Route[]
 const describe = {
-  video: "单集、多集或公开链接",
-  novel: "文档、正文或阅读录屏",
+  video: "短剧成片 · 按原集还原",
+  novel: "文档、正文或小说阅读录屏",
   script: "上传分场稿或粘贴正文",
   "": "先存入选题储备",
 }
@@ -37,6 +37,7 @@ async function saveProject(project: Project) {
 export function NewProject({ close, created }: { close: () => void; created: (p: Project) => void }) {
   const modal = useRef<HTMLDialogElement>(null)
   const [title, setTitle] = useState(""),
+    [market, setMarket] = useState(""),
     [kind, choose] = useState<Channel>("video"),
     [busy, setBusy] = useState(false),
     [error, problem] = useState("")
@@ -66,6 +67,7 @@ export function NewProject({ close, created }: { close: () => void; created: (p:
               title: title.trim(),
               intel: kind ? channels[kind] : "待补选题依据",
               channel: kind,
+              market: kind === "novel" || kind === "video" ? market.trim() : "",
               teardown: kind === "video" ? [] : undefined,
             }
             created(await saveProject(p))
@@ -104,13 +106,34 @@ export function NewProject({ close, created }: { close: () => void; created: (p:
               onClick={() => choose(key)}
             >
               <span>
-                <strong>{channels[key]}</strong>
+                <strong>
+                  {key === "video" ? "视频转剧本" : key === "novel" ? "小说转剧本" : channels[key]}
+                </strong>
                 <small>{describe[key]}</small>
               </span>
               {kind === key && <Check />}
             </button>
           ))}
         </div>
+        {(kind === "novel" || kind === "video") && (
+          <>
+            <p className="ds-small">
+              {kind === "novel"
+                ? "按海外 9:16 AI 仿真人短剧改编。可跨章分集，保留自然对白，输出中文分场稿。"
+                : "按时间码还原对白、动作和集尾，保留疑点。需要本地化时，再进入海外开发。"}
+            </p>
+            <label>
+              目标市场（选填）
+              <input
+                value={market}
+                disabled={busy}
+                maxLength={80}
+                onChange={(e) => setMarket(e.target.value)}
+                placeholder={kind === "novel" ? "如 北美英语区" : "只用于后续海外开发"}
+              />
+            </label>
+          </>
+        )}
         {error && (
           <p role="alert" className="ds-error">
             {error}

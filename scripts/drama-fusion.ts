@@ -14,6 +14,7 @@ export async function loadQiaoSkill(home = join(homedir(), ".codex", "skills")) 
     "references/review.md",
     "references/delivery.md",
     "references/fine-edit.md",
+    "references/overseas.md",
   ]
   const parts = await Promise.all(files.map((file) => readFile(join(home, novelSkill.id, file), "utf8")))
   const header = parts[0].replace(/\r\n/g, "\n").match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? ""

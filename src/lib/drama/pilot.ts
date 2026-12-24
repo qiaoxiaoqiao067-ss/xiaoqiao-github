@@ -28,7 +28,7 @@ const findings = z.object({
     .min(1)
     .max(6),
 })
-export const novelSkill = { id: "qiao-novel-to-script", version: "2.1.2" } as const
+export const novelSkill = { id: "qiao-novel-to-script", version: "2.2.0" } as const
 export const rhythmRow = z.object({
   episode: index,
   payoff: z.number().int().nonnegative(),

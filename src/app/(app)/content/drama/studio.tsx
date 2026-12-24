@@ -372,8 +372,8 @@ function Editor({ initial, localOwner, edit, onSaved, lock }: SourceProps & { lo
     ctrl = useRef<AbortController | null>(null)
   const [view, tab] = useState(initial.script ? "script" : "source")
   const dirty = JSON.stringify(saved) !== JSON.stringify(p)
-  const [amount, amountSet] = useState(20),
-    [seconds, setSeconds] = useState(90),
+  const [amount, amountSet] = useState(10),
+    [seconds, setSeconds] = useState(120),
     [genre, setGenre] = useState("")
   const [job, setJob] = useState<RunState | null>(null),
     [online, setOnline] = useState<boolean | null>(null)
@@ -839,7 +839,7 @@ function Editor({ initial, localOwner, edit, onSaved, lock }: SourceProps & { lo
                         placeholder={
                           video
                             ? "如 统一人物姓名，保留原集数与对白"
-                            : "如 保留原著关键数据，结尾停在抵达京都。"
+                            : "如 保留原著关键数据，第 10 集停在主角登台，现场尚未看见结果。"
                         }
                         maxLength={2000}
                         value={p.brief}
@@ -854,9 +854,9 @@ function Editor({ initial, localOwner, edit, onSaved, lock }: SourceProps & { lo
                             {online === null ? "检测服务中" : online ? "Mac 在线" : "Mac 离线"}
                           </span>
                         </div>
+                        <p>V{novelSkill.version} · 海外 AI 仿真人 · 9:16 中文分场稿</p>
                         <p>
-                          默认 V{novelSkill.version} ·
-                          爽点前置、单集时长、集尾承接逐集复核。保留自然对白，口播超过约{" "}
+                          跨章分集，核对首集反转、中段人物选择、集尾悬念和道具连续性。保留自然对白，口播超过约{" "}
                           {speechBudget(seconds)} 字提醒试读。
                         </p>
                         <p className="ds-small">
@@ -911,7 +911,7 @@ function Editor({ initial, localOwner, edit, onSaved, lock }: SourceProps & { lo
                     {local ? (
                       <details>
                         <summary>其他方式 · 云端单次生成</summary>
-                        <p>使用云端 API 额度，默认写第 1 集。请在出稿要求中指定集数。</p>
+                        <p>使用云端 API 额度，默认写第 1 集，不含本机多轮精修。请在出稿要求中指定集数。</p>
                         <button onClick={write}>将小说改编为剧本</button>
                       </details>
                     ) : (

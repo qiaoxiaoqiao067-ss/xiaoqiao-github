@@ -87,3 +87,33 @@ test("localization preserves episode IDs and A preserves scene order", () => {
   assert.throws(() => splitEpisodes(template + "\n" + template))
   assert.equal(splitEpisodes("剧名\n" + template + "\n" + second).length, 2)
 })
+
+import { instruction } from "../src/lib/drama/engine"
+test("keep novel adaptation, reading OCR, timed video restoration and localization distinct", () => {
+  const base = { job: "write" as const, title: "剧名", text: "正文", brief: "", market: "北美英语区" }
+  const novel = instruction({ ...base, channel: "novel" })
+  assert.match(novel, /北美英语区/)
+  assert.match(novel, /9:16 AI 仿真人/)
+  assert.match(novel, /跨章分集/)
+  assert.match(novel, /自然整句/)
+  const video = instruction({ ...base, channel: "video" })
+  assert.doesNotMatch(video, /北美英语区|跨章分集/)
+  assert.match(video, /保留全部对白/)
+  const ocr = instruction({ job: "ocr", images: [] })
+  assert.match(ocr, /不得续写、改写或总结/)
+  const timed = instruction({ job: "restore", duration: 10, images: [], context: "", evidence: "" })
+  assert.match(timed, /集尾未定格不得补出结果/)
+  assert.match(timed, /画外/)
+  const localized = instruction({
+    job: "develop",
+    task: "localize",
+    route: "A",
+    market: base.market,
+    brief: "",
+    text: base.text,
+    context: "",
+  })
+  assert.match(localized, /9:16 AI 仿真人/)
+  assert.match(localized, /北美英语区/)
+  assert.match(localized, /保持集号和集数/)
+})

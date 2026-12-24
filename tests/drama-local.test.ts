@@ -83,11 +83,14 @@ test("Qiao loads all references, isolates revisions and rejects incomplete or mi
       join(root, "SKILL.md"),
       '---\nname: qiao-novel-to-script\nmetadata:\n  version: "' + v + '"\n---\n流程',
     )
-  await manifest("2.1.2")
+  await manifest("2.2.0")
   await assert.rejects(loadQiaoSkill(home))
   for (const key of ["writing", "review", "delivery", "fine-edit"])
     await writeFile(join(root, "references", key + ".md"), key + "-rule")
+  await assert.rejects(loadQiaoSkill(home))
+  await writeFile(join(root, "references", "overseas.md"), "overseas-rule")
   const loaded = await loadQiaoSkill(home)
+  assert.match(loaded.prompt, /overseas-rule/)
   assert.match(
     loaded.prompt,
     /流程[\s\S]*writing-rule[\s\S]*review-rule[\s\S]*delivery-rule[\s\S]*fine-edit-rule/,
